@@ -182,6 +182,11 @@ jobs:
       - name: Build package
         run: ${{ matrix.command }}
 
+      - name: Verify Windows CPU baseline
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/check-cpu-baseline.ps1 -PackageDir dist
+
       - name: Verify packaged Linux archive
         if: runner.os == 'Linux'
         run: |
