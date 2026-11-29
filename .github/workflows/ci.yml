@@ -45,7 +45,11 @@ jobs:
             Tools/zig
             Tools/cmake
             Tools/ninja
-          key: raywaves-toolchain-${{ runner.os }}-${{ hashFiles('Tools/toolchain.ini') }}
+          key: raywaves-toolchain-v2-${{ runner.os }}-${{ hashFiles('Tools/toolchain.ini') }}
+
+      - name: Ensure bundled CMake and Ninja
+        if: runner.os == 'Windows'
+        run: powershell -ExecutionPolicy Bypass -File Tools/setup_tools.ps1 -SkipZig -SkipRcEdit
 
       - name: Check (format + docs + tests)
         run: ${{ matrix.check }}
