@@ -55,13 +55,13 @@ TEST_CASE("rwcli lsp writes editor configs and a compilation database")
     WriteFile(project / "GameLogic" / "Game.cpp", "#include \"rw.h\"\n");
 
     const std::string output = RunCli("lsp " + ProcessRunner::QuoteArg(project.string()) + " --json");
-    CHECK(output.find("\"ok\":true") != std::string::npos);
-    CHECK(output.find("\"files\":1") != std::string::npos);
+    CHECK_MESSAGE(output.find("\"ok\":true") != std::string::npos, output);
+    CHECK_MESSAGE(output.find("\"files\":1") != std::string::npos, output);
 
     CHECK(fs::exists(project / ".clangd"));
     CHECK(fs::exists(project / ".vscode" / "c_cpp_properties.json"));
     CHECK(fs::exists(project / ".vscode" / "settings.json"));
-    CHECK(fs::exists(project / "compile_commands.json"));
+    CHECK_MESSAGE(fs::exists(project / "compile_commands.json"), output);
     CHECK(fs::exists(project / ".agents" / "skills" / "raywaves-game" / "SKILL.md"));
     CHECK(fs::exists(project / ".agents" / "skills" / "raywaves-game" / "reference.md"));
     CHECK(fs::exists(project / "AGENTS.md"));
