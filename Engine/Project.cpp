@@ -1,9 +1,52 @@
 #include "Project.h"
 #include "EngineVersion.h"
+#include "Log.h"
+#include "PlatformInfo.h"
+#include "PlatformNames.h"
 #include <filesystem>
 #include <fstream>
-#include <iostream>
+#include <sstream>
 namespace fs = std::filesystem;
+
+namespace
+{
+// Older manifests store "GameLogic.dll". Keep the stem and let the host
+// platform choose the module suffix.
+std::string NormalizeEntryModule(std::string value)
+{
+    fs::path entry(value);
+    if (!entry.has_extension())
+    {
+        return value.empty() ? std::string("GameLogic") : value;
+    }
+    entry.replace_extension();
+    return entry.empty() ? std::string("GameLogic") : entry.string();
+}
+
+// Malformed values keep the caller's previous value instead of throwing the
+// whole manifest away.
+int ParseIntOr(const std::string& text, int fallback)
+{
+    try
+    {
+        return std::stoi(text);
+    }
+    catch (...)
+    {
+        return fallback;
+    }
+}
+
+// Manifests are written as 1/0; true/false is accepted for hand edits.
+bool ParseBoolOr(const std::string& text, bool fallback)
+{
+    if (text == "1" || text == "true")
+        return true;
+    if (text == "0" || text == "false")
+        return false;
+    return fallback;
+}
+} // namespace
 
 bool t_Project::m_bLoadFromFile(std::string_view manifest_path)
 {
@@ -11,7 +54,7 @@ bool t_Project::m_bLoadFromFile(std::string_view manifest_path)
     std::ifstream file(path_str);
     if (!file.is_open())
     {
-        std::cerr << "Project manifest not found: " << manifest_path << "\n";
+        Log::Error("Project", "Project manifest not found: " + path_str);
         return false;
     }
 
@@ -24,7 +67,7 @@ bool t_Project::m_bLoadFromFile(std::string_view manifest_path)
     m_EngineVersion = RAYWAVES_VERSION;
     m_SourceDir = "GameLogic";
     m_AssetDir = "Assets";
-    m_EntryDll = "GameLogic.dll";
+    m_EntryDll = "GameLogic";
     m_IconPath = "";
 
     m_CameraX = 0.f;
@@ -33,6 +76,15 @@ bool t_Project::m_bLoadFromFile(std::string_view manifest_path)
     m_SceneWidth = 1280;
     m_SceneHeight = 720;
     m_TargetFPS = 60;
+
+    m_ExportName = "";
+    m_ExportPath = "export";
+    m_ExportWidth = 1280;
+    m_ExportHeight = 720;
+    m_ExportFPS = 60;
+    m_bExportFullscreen = false;
+    m_bExportResizable = true;
+    m_bExportVSync = true;
 
     std::string line;
     std::string currentSection;
@@ -90,7 +142,7 @@ bool t_Project::m_bLoadFromFile(std::string_view manifest_path)
             else if (key == "assetDir")
                 m_AssetDir = value;
             else if (key == "entryDll")
-                m_EntryDll = value;
+                m_EntryDll = NormalizeEntryModule(value);
             else if (key == "iconPath")
                 m_IconPath = value;
         }
@@ -131,50 +183,104 @@ bool t_Project::m_bLoadFromFile(std::string_view manifest_path)
             else if (key == "targetFPS")
                 m_TargetFPS = safe_stoi(value, m_TargetFPS);
         }
+        else if (currentSection == "export")
+        {
+            if (key == "gameName")
+                m_ExportName = value;
+            else if (key == "path")
+                m_ExportPath = value;
+            else if (key == "width")
+                m_ExportWidth = ParseIntOr(value, m_ExportWidth);
+            else if (key == "height")
+                m_ExportHeight = ParseIntOr(value, m_ExportHeight);
+            else if (key == "targetFPS")
+                m_ExportFPS = ParseIntOr(value, m_ExportFPS);
+            else if (key == "fullscreen")
+                m_bExportFullscreen = ParseBoolOr(value, m_bExportFullscreen);
+            else if (key == "resizable")
+                m_bExportResizable = ParseBoolOr(value, m_bExportResizable);
+            else if (key == "vsync")
+                m_bExportVSync = ParseBoolOr(value, m_bExportVSync);
+        }
     }
 
     file.close();
 
-    // Resolve absolute paths
+    // An explicitly blank path still means the default drop folder.
+    if (m_ExportPath.empty())
+        m_ExportPath = "export";
+
+    // Resolve absolute paths. The manifest stores a logical stem; append the
+    // host module suffix so Windows resolves .dll and Linux resolves .so.
     m_SourcePath = (fs::path(m_RootPath) / m_SourceDir).string();
     m_AssetPath = (fs::path(m_RootPath) / m_AssetDir).string();
-    m_DllPath = (fs::path(m_RootPath) / m_EntryDll).string();
 
-    std::cerr << "Loaded project: " << m_Name << "\n";
+    fs::path module_path(m_EntryDll);
+    module_path += rw::platform::c_SharedLibrarySuffix;
+    m_DllPath = (fs::path(m_RootPath) / module_path).string();
+
+    Log::Debug("Project", "Loaded project: " + m_Name);
     return true;
 }
 
 bool t_Project::m_bSaveToFile() const
 {
-    std::string manifest_path = (fs::path(m_RootPath) / "project.raywaves").string();
-    std::ofstream file(manifest_path);
-    if (!file.is_open())
+    const fs::path manifest_path = fs::path(m_RootPath) / "project.raywaves";
+
+    std::ostringstream text_stream;
+    text_stream << "[project]\n";
+    text_stream << "name=" << m_Name << "\n";
+    text_stream << "version=" << m_Version << "\n";
+    text_stream << "engineVersion=" << m_EngineVersion << "\n";
+    text_stream << "sourceDir=" << m_SourceDir << "\n";
+    text_stream << "assetDir=" << m_AssetDir << "\n";
+    text_stream << "entryDll=" << m_EntryDll << "\n";
+    if (!m_IconPath.empty())
+        text_stream << "iconPath=" << m_IconPath << "\n";
+    text_stream << "\n";
+
+    text_stream << "[editor]\n";
+    text_stream << "cameraX=" << m_CameraX << "\n";
+    text_stream << "cameraY=" << m_CameraY << "\n";
+    text_stream << "lastMapId=" << m_LastMapId << "\n";
+    text_stream << "sceneWidth=" << m_SceneWidth << "\n";
+    text_stream << "sceneHeight=" << m_SceneHeight << "\n";
+    text_stream << "targetFPS=" << m_TargetFPS << "\n";
+    text_stream << "\n";
+
+    text_stream << "[export]\n";
+    text_stream << "gameName=" << m_ExportName << "\n";
+    text_stream << "path=" << m_ExportPath << "\n";
+    text_stream << "width=" << m_ExportWidth << "\n";
+    text_stream << "height=" << m_ExportHeight << "\n";
+    text_stream << "targetFPS=" << m_ExportFPS << "\n";
+    text_stream << "fullscreen=" << (m_bExportFullscreen ? 1 : 0) << "\n";
+    text_stream << "resizable=" << (m_bExportResizable ? 1 : 0) << "\n";
+    text_stream << "vsync=" << (m_bExportVSync ? 1 : 0) << "\n";
+
+    const std::string text = text_stream.str();
+
+    // Snapshot the previous manifest before the atomic swap. A missing manifest
+    // (first save) needs no backup.
+    std::error_code exists_error;
+    if (fs::exists(manifest_path, exists_error))
     {
-        std::cerr << "Failed to create project manifest: " << manifest_path << "\n";
+        std::string backup_error;
+        if (!PlatformInfo::b_BackupFile(manifest_path, backup_error))
+        {
+            Log::Error("Project", "Failed to back up project manifest " + manifest_path.string() + ": " + backup_error);
+            return false;
+        }
+    }
+
+    std::string write_error;
+    if (!PlatformInfo::b_WriteFileAtomic(manifest_path, text, write_error))
+    {
+        Log::Error("Project", "Failed to save project manifest " + manifest_path.string() + ": " + write_error);
         return false;
     }
 
-    file << "[project]\n";
-    file << "name=" << m_Name << "\n";
-    file << "version=" << m_Version << "\n";
-    file << "engineVersion=" << m_EngineVersion << "\n";
-    file << "sourceDir=" << m_SourceDir << "\n";
-    file << "assetDir=" << m_AssetDir << "\n";
-    file << "entryDll=" << m_EntryDll << "\n";
-    if (!m_IconPath.empty())
-        file << "iconPath=" << m_IconPath << "\n";
-    file << "\n";
-
-    file << "[editor]\n";
-    file << "cameraX=" << m_CameraX << "\n";
-    file << "cameraY=" << m_CameraY << "\n";
-    file << "lastMapId=" << m_LastMapId << "\n";
-    file << "sceneWidth=" << m_SceneWidth << "\n";
-    file << "sceneHeight=" << m_SceneHeight << "\n";
-    file << "targetFPS=" << m_TargetFPS << "\n";
-
-    file.close();
-    std::cerr << "Saved project manifest to: " << manifest_path << "\n";
+    Log::Debug("Project", "Saved project manifest to: " + manifest_path.string());
     return true;
 }
 

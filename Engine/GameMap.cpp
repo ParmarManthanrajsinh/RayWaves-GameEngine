@@ -1,7 +1,7 @@
 #include "GameMap.h"
 #include "AssetResolver.h"
+#include "Log.h"
 #include <algorithm>
-#include <iostream>
 
 GameMap::GameMap() : m_MapName("DefaultMap")
 {
@@ -128,6 +128,7 @@ t_EditorEntity* GameMap::AddEntity(
     entity.m_Size3D = size;
     entity.m_Origin3D = options.Origin3D;
     entity.m_Rotation = options.Rotation;
+    entity.m_Rotation3D = options.Rotation3D;
     entity.m_Visible = options.Visible;
     return RegisterEditorEntity(std::move(entity));
 }
@@ -136,7 +137,7 @@ t_EditorEntity* GameMap::RegisterEditorEntity(t_EditorEntity entity)
 {
     if ((entity.m_Position == nullptr) && (entity.m_Position3D == nullptr))
     {
-        std::cerr << "[GameMap] RegisterEditorEntity rejected: null position for '" << entity.m_Name << "'\n";
+        Log::Error("GameMap", "RegisterEditorEntity rejected: null position for '" + entity.m_Name + "'");
         return nullptr;
     }
 
@@ -188,14 +189,71 @@ void GameMap::ClearEditorEntities()
     m_NextEditorEntityId = 1;
 }
 
-std::span<const t_EditorEntity> GameMap::GetEditorEntities() const
+const GameMap::t_EditorEntityList& GameMap::GetEditorEntities() const
 {
     return m_EditorEntities;
 }
 
-std::span<t_EditorEntity> GameMap::GetEditorEntities()
+GameMap::t_EditorEntityList& GameMap::GetEditorEntities()
 {
     return m_EditorEntities;
+}
+
+void GameMap::SetSceneObjects(const t_SceneObjectView* objects, size_t count)
+{
+    m_SceneObjects.clear();
+    if ((objects != nullptr) && (count > 0))
+    {
+        m_SceneObjects.reserve(count);
+        for (size_t index = 0; index < count; ++index)
+        {
+            const t_SceneObjectView& view = objects[index];
+            t_SceneObjectInfo info;
+            info.m_Id = view.m_Id;
+            if (view.m_Name != nullptr)
+            {
+                info.m_Name = view.m_Name;
+            }
+            if (view.m_Type != nullptr)
+            {
+                info.m_Type = view.m_Type;
+            }
+            if (view.m_TexturePath != nullptr)
+            {
+                info.m_TexturePath = view.m_TexturePath;
+            }
+            info.m_Position = view.m_Position;
+            info.m_Rotation = view.m_Rotation;
+            info.m_Scale = view.m_Scale;
+            info.m_Source = view.m_Source;
+            info.m_Tint = view.m_Tint;
+            info.m_Layer = view.m_Layer;
+            info.m_bVisible = view.m_bVisible;
+            m_SceneObjects.push_back(std::move(info));
+        }
+    }
+
+    OnSceneChanged();
+}
+
+const t_SceneObjectInfo* GameMap::FindSceneObject(std::string_view name) const
+{
+    const auto found =
+        std::ranges::find_if(m_SceneObjects, [name](const t_SceneObjectInfo& object) { return object.m_Name == name; });
+    return (found == m_SceneObjects.end()) ? nullptr : &*found;
+}
+
+std::vector<const t_SceneObjectInfo*> GameMap::FindSceneObjectsOfType(std::string_view type) const
+{
+    std::vector<const t_SceneObjectInfo*> matches;
+    for (const t_SceneObjectInfo& object : m_SceneObjects)
+    {
+        if (object.m_Type == type)
+        {
+            matches.push_back(&object);
+        }
+    }
+    return matches;
 }
 
 void GameMap::SetStandaloneMode(bool b_Standalone)
@@ -226,7 +284,7 @@ void GameMap::RequestExit()
     }
     else
     {
-        std::cerr << "Exit callback not set!\n";
+        Log::Error("GameMap", "Exit callback not set!");
     }
 }
 
@@ -238,6 +296,6 @@ void GameMap::RequestGotoMap(std::string_view map_id, bool force_reload) const
     }
     else
     {
-        std::cerr << "Transition callback not set!\n";
+        Log::Error("GameMap", "Transition callback not set!");
     }
 }

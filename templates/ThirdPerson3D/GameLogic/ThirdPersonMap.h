@@ -1,5 +1,5 @@
 #pragma once
-#include "../Engine/GameMap.h"
+#include "Engine/GameMap.h"
 #include "Player.h"
 #include "SceneTarget.h"
 #include "ThirdPersonCamera.h"
@@ -33,6 +33,11 @@ private:
     ThirdPersonCamera m_Camera;
     SceneTarget m_SceneTarget;
     Vector3 m_PlayerEditorSize{ 0.8f, 1.8f, 0.8f };
+    // Static prop that exposes every 3D editor transform, so the rotate and
+    // scale gizmos can be tried without writing game code.
+    Vector3 m_DemoPosition{ -4.0f, 0.5f, 4.0f };
+    Vector3 m_DemoSize{ 1.0f, 1.0f, 1.0f };
+    Vector3 m_DemoRotation{ 0.0f, 0.0f, 0.0f };
     std::vector<BoundingBox> m_Colliders;
 
     static constexpr float ARENA_HALF_SIZE = 20.0f;

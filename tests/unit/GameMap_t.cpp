@@ -17,6 +17,19 @@ public:
     StateBag m_SavedState;
 };
 
+class SceneAwareMap : public GameMap
+{
+public:
+    using GameMap::GameMap;
+
+    void Initialize() override {}
+    void Update(float /*delta_time*/) override {}
+    void Draw() override {}
+    void OnSceneChanged() override { ++m_SceneChanges; }
+
+    int m_SceneChanges = 0;
+};
+
 TEST_CASE("GameMap: SetProjectAssetPath")
 {
     TestGameMap map;
@@ -109,8 +122,8 @@ TEST_CASE("GameMap: AddEntity defaults and options")
 
     float rotation = 0.0f;
     bool visible = true;
-    t_EditorEntity* typed = map.AddEntity("Slime", &position, nullptr,
-        { .Type = "Enemy", .Rotation = &rotation, .Visible = &visible, .Id = 42 });
+    t_EditorEntity* typed = map.AddEntity(
+        "Slime", &position, nullptr, { .Type = "Enemy", .Rotation = &rotation, .Visible = &visible, .Id = 42 });
     REQUIRE(typed != nullptr);
     CHECK(typed->m_Type == "Enemy");
     CHECK(typed->m_Rotation == &rotation);
@@ -125,15 +138,17 @@ TEST_CASE("GameMap: AddEntity 3D overload")
     TestGameMap map;
     Vector3 position{ 1.0f, 2.0f, 3.0f };
     Vector3 size{ 0.5f, 1.0f, 0.5f };
+    Vector3 rotation{ 0.0f, 90.0f, 0.0f };
 
-    t_EditorEntity* entity =
-        map.AddEntity("Camera", &position, &size, { .Origin3D = { 0.0f, 1.0f, 0.0f }, .Type = "Camera" });
+    t_EditorEntity* entity = map.AddEntity(
+        "Camera", &position, &size, { .Origin3D = { 0.0f, 1.0f, 0.0f }, .Type = "Camera", .Rotation3D = &rotation });
     REQUIRE(entity != nullptr);
     CHECK(entity->m_Position == nullptr);
     CHECK(entity->m_Position3D == &position);
     CHECK(entity->m_Size3D == &size);
     CHECK(entity->m_Type == "Camera");
     CHECK(entity->m_Origin3D.y == doctest::Approx(1.0f));
+    CHECK(entity->m_Rotation3D == &rotation);
 }
 
 TEST_CASE("GameMap: editor 3D camera overrides the render camera")
@@ -172,16 +187,19 @@ TEST_CASE("GameMap: editor entity registration")
     CHECK(entity->m_Position == &position);
     CHECK(entity->m_Size == &size);
 
-    const std::span<const t_EditorEntity> entities = map.GetEditorEntities();
+    const auto& entities = map.GetEditorEntities();
     REQUIRE(entities.size() == 1);
-    CHECK(entities[0].m_Id == entity->m_Id);
+    CHECK(entities.front().m_Id == entity->m_Id);
 
-    entities[0].m_Position->x = 99.0f;
+    entities.front().m_Position->x = 99.0f;
     CHECK(position.x == doctest::Approx(99.0f));
 
-    CHECK(map.UnregisterEditorEntity(entity->m_Id));
+    // UnregisterEditorEntity erases the list node behind entity, so capture
+    // the id before the first call instead of reading through the pointer.
+    const uint32_t entity_id = entity->m_Id;
+    CHECK(map.UnregisterEditorEntity(entity_id));
     CHECK(map.GetEditorEntities().empty());
-    CHECK(!map.UnregisterEditorEntity(entity->m_Id));
+    CHECK(!map.UnregisterEditorEntity(entity_id));
 }
 
 TEST_CASE("GameMap: editor entity rejects null position")
@@ -260,23 +278,62 @@ TEST_CASE("GameMap: unregister keeps remaining entities stable")
     Vector2 last{};
 
     t_EditorEntity* a = map.RegisterEditorEntity("A", &first);
-    t_EditorEntity* b = map.RegisterEditorEntity("B", &middle);
-    t_EditorEntity* c = map.RegisterEditorEntity("C", &last);
     REQUIRE(a != nullptr);
-    REQUIRE(b != nullptr);
-    REQUIRE(c != nullptr);
-
     const uint64_t a_id = a->m_Id;
+
+    t_EditorEntity* b = map.RegisterEditorEntity("B", &middle);
+    REQUIRE(b != nullptr);
+    const uint64_t b_id = b->m_Id;
+
+    t_EditorEntity* c = map.RegisterEditorEntity("C", &last);
+    REQUIRE(c != nullptr);
     const uint64_t c_id = c->m_Id;
-    CHECK(map.UnregisterEditorEntity(b->m_Id));
+
+    CHECK(map.UnregisterEditorEntity(b_id));
     CHECK(!map.UnregisterEditorEntity(0));
 
-    const std::span<const t_EditorEntity> entities = map.GetEditorEntities();
+    const auto& entities = map.GetEditorEntities();
     REQUIRE(entities.size() == 2);
-    CHECK(entities[0].m_Id == a_id);
-    CHECK(entities[0].m_Name == "A");
-    CHECK(entities[1].m_Id == c_id);
-    CHECK(entities[1].m_Name == "C");
+    auto it = entities.begin();
+    CHECK(it->m_Id == a_id);
+    CHECK(it->m_Name == "A");
+    ++it;
+    CHECK(it->m_Id == c_id);
+    CHECK(it->m_Name == "C");
+}
+
+TEST_CASE("GameMap: editor entity pointers survive later registrations and erasure")
+{
+    TestGameMap map;
+    Vector2 position_a{};
+    Vector2 position_b{};
+    Vector2 position_middle{};
+
+    t_EditorEntity* a = map.RegisterEditorEntity("A", &position_a);
+    t_EditorEntity* b = map.RegisterEditorEntity("B", &position_b);
+    REQUIRE(a != nullptr);
+    REQUIRE(b != nullptr);
+    const uint64_t a_id = a->m_Id;
+    const uint64_t b_id = b->m_Id;
+
+    for (int index = 0; index < 1000; ++index)
+    {
+        REQUIRE(map.RegisterEditorEntity("Filler " + std::to_string(index), &position_middle) != nullptr);
+    }
+
+    CHECK(a->m_Id == a_id);
+    CHECK(a->m_Name == "A");
+    CHECK(b->m_Id == b_id);
+    CHECK(b->m_Name == "B");
+
+    t_EditorEntity* middle = map.RegisterEditorEntity("Middle", &position_middle);
+    REQUIRE(middle != nullptr);
+    CHECK(map.UnregisterEditorEntity(middle->m_Id));
+
+    CHECK(a->m_Id == a_id);
+    CHECK(a->m_Name == "A");
+    CHECK(b->m_Id == b_id);
+    CHECK(b->m_Name == "B");
 }
 
 TEST_CASE("GameMap: mutable editor entity span edits live data")
@@ -285,12 +342,12 @@ TEST_CASE("GameMap: mutable editor entity span edits live data")
     Vector2 position{ 1.0f, 2.0f };
     REQUIRE(map.RegisterEditorEntity("Sprite", &position) != nullptr);
 
-    std::span<t_EditorEntity> entities = map.GetEditorEntities();
+    auto& entities = map.GetEditorEntities();
     REQUIRE(entities.size() == 1);
-    entities[0].m_Name = "Renamed";
-    entities[0].m_Position->y = 12.0f;
+    entities.front().m_Name = "Renamed";
+    entities.front().m_Position->y = 12.0f;
 
-    CHECK(map.GetEditorEntities()[0].m_Name == "Renamed");
+    CHECK(map.GetEditorEntities().front().m_Name == "Renamed");
     CHECK(position.y == doctest::Approx(12.0f));
 }
 
@@ -318,4 +375,47 @@ TEST_CASE("GameMap: editor entity keeps optional transform fields")
     CHECK(registered->m_Origin.y == doctest::Approx(8.0f));
     CHECK(registered->m_Rotation == &rotation);
     CHECK(registered->m_Visible == &visible);
+}
+
+TEST_CASE("GameMap: scene objects copy into map storage and fire the hook")
+{
+    SceneAwareMap map("Level");
+
+    t_SceneObjectView views[2]{};
+    views[0].m_Id = 3;
+    views[0].m_Name = "Spawn A";
+    views[0].m_Type = "spawn";
+    views[0].m_TexturePath = "marker.png";
+    views[0].m_Position = { 10.0f, 20.0f };
+    views[1].m_Id = 4;
+    views[1].m_Name = "Crate";
+    views[1].m_Type = "decor";
+    views[1].m_Position = { 30.0f, 40.0f };
+
+    map.SetSceneObjects(views, 2);
+
+    CHECK(map.m_SceneChanges == 1);
+    REQUIRE(map.GetSceneObjects().size() == 2);
+    CHECK(map.GetSceneObjects()[0].m_Name == "Spawn A");
+    CHECK(map.GetSceneObjects()[0].m_Type == "spawn");
+    CHECK(map.GetSceneObjects()[0].m_TexturePath == "marker.png");
+    CHECK(map.GetSceneObjects()[0].m_Position.x == doctest::Approx(10.0f));
+
+    CHECK(map.FindSceneObject("Crate") != nullptr);
+    CHECK(map.FindSceneObject("Missing") == nullptr);
+    const auto spawns = map.FindSceneObjectsOfType("spawn");
+    REQUIRE(spawns.size() == 1);
+    CHECK(spawns.front()->m_Name == "Spawn A");
+
+    t_SceneObjectView sparse{};
+    sparse.m_Id = 9;
+    map.SetSceneObjects(&sparse, 1);
+    REQUIRE(map.GetSceneObjects().size() == 1);
+    CHECK(map.GetSceneObjects().front().m_Name.empty());
+    CHECK(map.GetSceneObjects().front().m_Type.empty());
+    CHECK(map.m_SceneChanges == 2);
+
+    map.SetSceneObjects(nullptr, 0);
+    CHECK(map.GetSceneObjects().empty());
+    CHECK(map.m_SceneChanges == 3);
 }

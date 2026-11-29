@@ -1,6 +1,6 @@
 # Editor
 
-ImGui-based editor built as the `main` target and output as `RayWaves.exe`.
+ImGui-based editor built as the `main` target and output as `RayWaves` (`RayWaves.exe` on Windows).
 
 Key files:
 
@@ -9,10 +9,13 @@ Key files:
   - `FileSystemPanel` — Levels / Assets / Code browser.
   - `SceneHierarchyPanel` — scene tree, selection, map switcher.
   - `InspectorPanel` — selected object properties.
-  - `SceneWindow` — viewport, entity picking/dragging, MMB pan, wheel zoom, `F` frame.
+  - `SceneWindow` — viewport, entity picking, Move/Rotate/Scale tools (`W`/`E`/`R`),
+    snapping (`Shift+G`), MMB pan, wheel zoom, `F` frame.
+- `GizmoMath` — pure snapping, rotation, anchored scaling, and oriented-box picking math.
 - `EditorAssets` — flat asset listing, import, and relative-path helpers.
 - `ExportService` — game export pipeline (UI-free, testable).
-- `GameLogicLoader` — DLL shadow loading, ABI checks, hot reload.
+- `GameLogicLoader` — module shadow loading, ABI checks, hot reload.
+- `platform/Win32/`, `platform/Posix/` — shell open, file association, PTY backend.
 - `ProcessRunner` moved to `Runtime/`; link `RuntimeSupport` instead.
 - `imgui/`, `rlImGui/`, `tinyfiledialogs/` — vendored dependencies.
 

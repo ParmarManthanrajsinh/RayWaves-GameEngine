@@ -1,10 +1,11 @@
-#include "rw.h"
 #include "Player.h"
+#include "rw.h"
 #include <cmath>
+#include <raymath.h>
 
 namespace
 {
-constexpr float EPSILON = 0.01f;
+constexpr float c_EPSILON = 0.01f;
 }
 
 Player::Player() = default;
@@ -14,11 +15,11 @@ void Player::Reset(Vector3 spawn)
     m_Position = spawn;
     m_VerticalSpeed = 0.0f;
     m_FacingYaw = 0.0f;
+    m_Rotation3D = { 0.0f, 0.0f, 0.0f };
     m_bGrounded = true;
 }
 
-void Player::Update(const std::vector<BoundingBox>& colliders, Vector3 move_input, bool b_JumpPressed,
-                    float delta_time)
+void Player::Update(const std::vector<BoundingBox>& colliders, Vector3 move_input, bool b_JumpPressed, float delta_time)
 {
     // Horizontal movement is resolved per axis so sliding along walls works.
     float speed = SPEED * (rw::IsKeyDown(KEY_LEFT_SHIFT) ? SPRINT_MULT : 1.0f);
@@ -28,6 +29,7 @@ void Player::Update(const std::vector<BoundingBox>& colliders, Vector3 move_inpu
     if ((move_input.x != 0.0f) || (move_input.z != 0.0f))
     {
         m_FacingYaw = std::atan2(move_input.x, move_input.z);
+        m_Rotation3D.y = m_FacingYaw * RAD2DEG;
     }
 
     if (b_JumpPressed && m_bGrounded)
@@ -78,7 +80,8 @@ void Player::Draw() const
     DrawCapsuleWires(feet, top, RADIUS, 8, 8, RAYWHITE);
 
     // Facing marker makes movement direction readable without a model.
-    Vector3 look = { std::sin(m_FacingYaw), 0.0f, std::cos(m_FacingYaw) };
+    const float yaw = m_Rotation3D.y * DEG2RAD;
+    Vector3 look = { std::sin(yaw), 0.0f, std::cos(yaw) };
     Vector3 head = { m_Position.x, m_Position.y + HEIGHT - 0.25f, m_Position.z };
     Vector3 marker = { head.x + look.x * 0.35f, head.y, head.z + look.z * 0.35f };
     DrawCube(marker, 0.14f, 0.14f, 0.14f, { 255, 210, 80, 255 });
@@ -90,6 +93,9 @@ void Player::SaveState(StateBag& out) const
     out.SetFloat("player_y", m_Position.y);
     out.SetFloat("player_z", m_Position.z);
     out.SetFloat("player_facing", m_FacingYaw);
+    out.SetFloat("player_rotation_x", m_Rotation3D.x);
+    out.SetFloat("player_rotation_y", m_Rotation3D.y);
+    out.SetFloat("player_rotation_z", m_Rotation3D.z);
 }
 
 void Player::LoadState(const StateBag& in)
@@ -98,6 +104,9 @@ void Player::LoadState(const StateBag& in)
     m_Position.y = in.GetFloat("player_y", 0.0f);
     m_Position.z = in.GetFloat("player_z", 4.0f);
     m_FacingYaw = in.GetFloat("player_facing", 0.0f);
+    m_Rotation3D.x = in.GetFloat("player_rotation_x", 0.0f);
+    m_Rotation3D.y = in.GetFloat("player_rotation_y", m_FacingYaw * RAD2DEG);
+    m_Rotation3D.z = in.GetFloat("player_rotation_z", 0.0f);
     m_VerticalSpeed = 0.0f;
     m_bGrounded = false;
 }
@@ -153,7 +162,6 @@ bool Player::b_Overlaps(const BoundingBox& a, const BoundingBox& b)
 {
     // Touching faces are not an overlap. Without this, standing on a box would
     // block horizontal movement every frame.
-    return (a.min.x < b.max.x - EPSILON) && (a.max.x > b.min.x + EPSILON) &&
-           (a.min.y < b.max.y - EPSILON) && (a.max.y > b.min.y + EPSILON) &&
-           (a.min.z < b.max.z - EPSILON) && (a.max.z > b.min.z + EPSILON);
+    return (a.min.x < b.max.x - c_EPSILON) && (a.max.x > b.min.x + c_EPSILON) && (a.min.y < b.max.y - c_EPSILON) &&
+        (a.max.y > b.min.y + c_EPSILON) && (a.min.z < b.max.z - c_EPSILON) && (a.max.z > b.min.z + c_EPSILON);
 }

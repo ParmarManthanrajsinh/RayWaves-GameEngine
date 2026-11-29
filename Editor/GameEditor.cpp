@@ -1,13 +1,19 @@
 #include "GameEditor.h"
 #include "../Engine/AssetResolver.h"
 #include "../Engine/BuildDiagnostics.h"
+#include "../Engine/Log.h"
 #include "../Engine/MapManager.h"
+#include "../Engine/PlatformInfo.h"
+#include "../Engine/PlatformNames.h"
 #include "../Engine/Profiler.h"
 #include "../Engine/ProjectManager.h"
 #include "AgentLock.h"
+#include "Autosave.h"
+#include "DllLoader.h"
 #include "EditorUtils.h"
 #include "ProcessRunner.h"
 #include "ThemeService.h"
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <imgui/imgui_stdlib.h>
@@ -22,6 +28,7 @@ using Clock = std::chrono::steady_clock;
 #include "Panels/ExportPanel.h"
 #include "Panels/FileSystemPanel.h"
 #include "Panels/InspectorPanel.h"
+#include "Panels/LogPanel.h"
 #include "Panels/MainMenuBar.h"
 #include "Panels/MessageLogPanel.h"
 #include "Panels/PerformanceOverlay.h"
@@ -31,6 +38,8 @@ using Clock = std::chrono::steady_clock;
 #include "Panels/TerminalPanel.h"
 #include <cstdlib>
 #include <memory>
+#include <thread>
+#include <vector>
 
 static std::string s_LayoutPath;
 
@@ -42,6 +51,10 @@ namespace
 // template READMEs; unknown folders simply show no description.
 const char* s_TemplateDescription(std::string_view name)
 {
+    if (name == "Empty2D")
+    {
+        return "Blank multi-level starter: rw::Game, one empty level, no assets.";
+    }
     if (name == "Simple2D")
     {
         return "Recommended start: rw::Level, one sprite, follow camera.";
@@ -75,6 +88,7 @@ std::vector<FPanelFactory> s_CorePanelFactories()
         &s_fMakePanel<SceneWindow>,
         &s_fMakePanel<PerformanceOverlay>,
         &s_fMakePanel<MessageLogPanel>,
+        &s_fMakePanel<LogPanel>,
         &s_fMakePanel<EditorPreferencesPanel>,
         &s_fMakePanel<TerminalPanel>,
     };
@@ -97,6 +111,16 @@ GameEditor::GameEditor()
     m_FrameOffset(0)
 {
     m_Terminal.InitCapture();
+
+    // Mirror every engine/runtime log line into the Log panel. The sink must not
+    // call Log (Log::Emit holds its sink mutex across this call); writing the
+    // same line to std::cerr keeps the existing terminal/stderr output intact.
+    Log::SetSink(
+        [this](Log::ELevel level, std::string_view category, std::string_view message)
+        {
+            m_LogBuffer.Add(level, category, message);
+            std::cerr << '[' << category << "] " << message << '\n';
+        });
 
     // A scene write from rwcli must win over a stale in-memory editor copy.
     // Skip the save instead of overwriting the agent's file.
@@ -129,7 +153,7 @@ GameEditor::GameEditor()
             }
         });
 
-    m_Panels.reserve(11);
+    m_Panels.reserve(12);
     for (FPanelFactory factory : s_CorePanelFactories())
     {
         m_Panels.push_back(factory());
@@ -147,12 +171,19 @@ GameEditor::~GameEditor()
     {
         Close();
     }
+
+    // Drop the sink before m_LogBuffer dies; SetSink waits for any in-flight
+    // sink call, so no worker can append to a destroyed buffer. An empty sink
+    // restores Log's default stderr behavior.
+    Log::SetSink(Log::FSink{});
 }
 
-void GameEditor::Init(int width, int height, std::string_view title)
+bool GameEditor::Init(int width, int height, std::string_view title)
 {
-    m_GameEngine.LaunchWindow(width, height, title.data());
-    SetWindowState(FLAG_WINDOW_RESIZABLE);
+    if (!m_GameEngine.LaunchWindow(width, height, title.data(), true))
+    {
+        return false;
+    }
 
     // Set window icon
     Image icon = LoadImage(ThemeService::GetEngineContentPath("icon.png").c_str());
@@ -194,7 +225,13 @@ void GameEditor::Init(int width, int height, std::string_view title)
         ImGui::GetIO().IniFilename = s_LayoutPath.c_str();
     }
 
-    if (GameConfig::GetInstance().m_bLoadFromFile("config.ini"))
+    // Prefer the config shipped next to the editor. Launching from a desktop
+    // shortcut or another working directory must not silently fall back to
+    // defaults just because CWD has no config.ini.
+    const fs::path exe_config = PlatformInfo::GetExecutablePath().parent_path() / "config.ini";
+    const bool b_config_loaded = GameConfig::GetInstance().m_bLoadFromFile(exe_config.string()) ||
+        GameConfig::GetInstance().m_bLoadFromFile("config.ini");
+    if (b_config_loaded)
     {
         const auto& CONFIG = GameConfig::GetInstance().GetWindowConfig();
         m_SceneSettings.m_SceneWidth = CONFIG.scene_width;
@@ -221,6 +258,13 @@ void GameEditor::Init(int width, int height, std::string_view title)
     SetTextureFilter(m_DisplayTexture.texture, TEXTURE_FILTER_BILINEAR);
 
     m_OpaqueShader = LoadOpaqueShader();
+
+    if (!rw::platform::b_IsWindows && PlatformInfo::FindExecutable("zenity").empty() &&
+        PlatformInfo::FindExecutable("kdialog").empty())
+    {
+        m_Terminal.add_text("WARNING: install zenity or kdialog to enable native file dialogs.", term::Severity::Warn);
+    }
+    return true;
 }
 
 void GameEditor::RunBrowser()
@@ -231,6 +275,7 @@ void GameEditor::RunBrowser()
     char newProjectLocation[512] = "";
     int selectedTemplateIdx = 0;
     std::vector<std::string> templates;
+    std::string browser_error;
 
     while (!WindowShouldClose())
     {
@@ -360,7 +405,13 @@ void GameEditor::RunBrowser()
                         "##recent_proj", false, exists ? 0 : ImGuiSelectableFlags_Disabled, ImVec2(rowW, rowHeight)))
                 {
                     if (exists)
-                        OpenProject(path);
+                    {
+                        browser_error.clear();
+                        if (!OpenProject(path))
+                        {
+                            browser_error = "Could not open project: " + path + " (see Terminal for details).";
+                        }
+                    }
                 }
 
                 // Folder icon
@@ -431,6 +482,7 @@ void GameEditor::RunBrowser()
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, GetAccentActiveColor());
         if (ImGui::Button(ICON_FA_PLUS "  New Project", ImVec2(-1, 44.0f)))
         {
+            browser_error.clear();
             templates = ProjectManager::GetAvailableTemplates();
             selectedTemplateIdx = 0;
             for (int index = 0; index < static_cast<int>(templates.size()); ++index)
@@ -453,8 +505,22 @@ void GameEditor::RunBrowser()
             const char* path = tinyfd_selectFolderDialog("Open Project", nullptr);
             if (path != nullptr)
             {
-                OpenProject(path);
+                browser_error.clear();
+                if (!OpenProject(path))
+                {
+                    browser_error = std::string("Could not open project: ") + path + " (see Terminal for details).";
+                }
             }
+        }
+
+        if (!browser_error.empty())
+        {
+            ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.35f, 0.35f, 1.0f));
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextWrapped("%s", browser_error.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::PopStyleColor();
         }
 
         // GitHub / Docs — link-style third action
@@ -522,23 +588,54 @@ void GameEditor::RunBrowser()
             }
             else
             {
-                ImGui::TextColored(ImVec4(1, 0, 0, 1), "No templates found in dist/Templates/");
+                ImGui::TextColored(ImVec4(1, 0, 0, 1), "No templates found in templates/");
             }
 
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
 
+            // Keep the wizard open on failure so the author can correct the
+            // name/location instead of retyping everything.
+            if (!browser_error.empty())
+            {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.35f, 0.35f, 1.0f));
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextWrapped("%s", browser_error.c_str());
+                ImGui::PopTextWrapPos();
+                ImGui::PopStyleColor();
+                ImGui::Spacing();
+            }
+
             if (ImGui::Button("Create", ImVec2(120, 0)))
             {
                 if (strlen(newProjectName) > 0 && strlen(newProjectLocation) > 0 && !templates.empty())
                 {
                     fs::path fullPath = fs::path(newProjectLocation) / newProjectName;
-                    if (ProjectManager::b_CreateProject(fullPath.string(), templates[selectedTemplateIdx]))
+                    std::string error;
+                    if (ProjectManager::b_CreateProject(fullPath.string(), templates[selectedTemplateIdx], error))
                     {
-                        OpenProject(fullPath.string());
-                        ImGui::CloseCurrentPopup();
+                        browser_error.clear();
+                        if (OpenProject(fullPath.string()))
+                        {
+                            ImGui::CloseCurrentPopup();
+                        }
+                        else
+                        {
+                            // Creation succeeded, so leave the folder in place and
+                            // report the open failure in the browser.
+                            browser_error = "Project created but could not be opened. See Terminal for details.";
+                            ImGui::CloseCurrentPopup();
+                        }
                     }
+                    else
+                    {
+                        browser_error = error.empty() ? "Failed to create project." : error;
+                    }
+                }
+                else
+                {
+                    browser_error = "Project name, location, and a template are required.";
                 }
             }
             ImGui::SetItemDefaultFocus();
@@ -564,23 +661,62 @@ void GameEditor::RunBrowser()
         UnloadTexture(logo);
 }
 
-void GameEditor::OpenProject(std::string_view folderPath)
+bool GameEditor::OpenProject(std::string_view folderPath)
 {
+    // Never swap the session out from under an export: the worker holds a
+    // project snapshot and paths that teardown would invalidate.
+    if (m_ExportState.m_bIsExporting.load())
+    {
+        LogSessionError("Cannot switch projects while an export is running.");
+        return false;
+    }
+
+    // Validate first so a bad folder leaves the current session and any
+    // in-flight build untouched.
+    t_Project validated_project;
+    std::string error;
+    if (!ProjectManager::b_ValidateProject(folderPath, validated_project, error))
+    {
+        LogSessionError("Cannot open project: " + error);
+        return false;
+    }
+
+    // A build worker captures the project root and DLL paths. Stop it before
+    // teardown so it cannot write into the old or new project.
+    CancelBuild();
+    if (m_BuildThread.joinable())
+    {
+        m_BuildThread.join();
+    }
+
+    SetPlayState(EPlayState::Stopped);
+
     // 1. Unload old DLL and reset map state (single teardown path in the loader)
     m_GameEngine.UnloadScene();
     m_LogicLoader.Unload();
     ClearSelection();
+    m_CommandStack.Clear();
     m_EditorEntities.clear();
     m_LastActiveMap = nullptr;
     m_bHasSavedViewCamera = false;
     m_bWasPlaying = b_IsPlaying;
+    m_AutoSaveElapsedSeconds = 0.0f;
 
     // 2. StateBag is scoped to hot-reloads (local in the loader). Game state lives
     //    inside the DLL's MapManager, which was destroyed and unloaded in step 1.
 
     // 3. Open project metadata
-    if (!ProjectManager::b_OpenProject(folderPath))
-        return;
+    if (!ProjectManager::b_OpenProject(folderPath, true, error))
+    {
+        LogSessionError("Cannot open project: " + error);
+        // b_OpenProject flips the open flag before generating the project CMake
+        // files. Drop that half-open state so the editor does not run against a
+        // project whose setup never finished.
+        ProjectManager::CloseProject();
+        return false;
+    }
+
+    CleanupStaleShadowCopies(folderPath);
 
     // Set Window Title
     std::string windowTitle = "RayWaves — " + ProjectManager::GetCurrent().m_Name;
@@ -632,14 +768,18 @@ void GameEditor::OpenProject(std::string_view folderPath)
         LoadEditorDefaultIni();
         ImGui::GetIO().IniFilename = s_LayoutPath.c_str();
     }
+
+    return true;
 }
 
 void GameEditor::CleanupProject()
 {
+    SetPlayState(EPlayState::Stopped);
     m_GameEngine.UnloadScene();
     m_LogicLoader.Unload();
     m_LogicLoader.SetGameLogicPath("");
     ClearSelection();
+    m_CommandStack.Clear();
     m_EditorEntities.clear();
     m_LastActiveMap = nullptr;
     m_bHasSavedViewCamera = false;
@@ -647,6 +787,58 @@ void GameEditor::CleanupProject()
     m_EditorCamera3D.Invalidate();
     m_bEditorCamera3DReady = false;
     m_EditorCameraMapKey.clear();
+}
+
+void GameEditor::LogSessionError(std::string_view message)
+{
+    m_Terminal.add_text(message, term::Severity::Error);
+
+    FBuildMessage build_message;
+    build_message.Severity = FBuildMessage::ESeverity::Error;
+    build_message.Text = std::string(message);
+    std::scoped_lock lock(BuildMessagesMutex);
+    BuildMessages.push_back(std::move(build_message));
+}
+
+bool GameEditor::b_RestoreAutosave()
+{
+    if (!ProjectManager::b_HasOpenProject())
+    {
+        LogSessionError("Cannot restore autosave: no project is open.");
+        return false;
+    }
+
+    const std::filesystem::path project_root = ProjectManager::GetCurrent().m_RootPath;
+    Autosave::FSnapshot snapshot;
+    if (!Autosave::b_Query(project_root, snapshot))
+    {
+        LogSessionError("Cannot restore autosave: no snapshot exists for this project.");
+        return false;
+    }
+
+    // A snapshot from another map would silently replace unrelated content, so
+    // refuse instead of guessing which scene the author meant.
+    const std::string active_map_id = m_GameEngine.GetActiveSceneKey();
+    if (active_map_id != snapshot.m_MapId)
+    {
+        LogSessionError("Cannot restore autosave: snapshot belongs to map '" + snapshot.m_MapId +
+            "', current map is '" + active_map_id + "'.");
+        return false;
+    }
+
+    std::string error;
+    Autosave::FSnapshot loaded_snapshot;
+    if (!Autosave::b_Load(project_root, GetScene(), loaded_snapshot, error))
+    {
+        LogSessionError("Cannot restore autosave: " + (error.empty() ? std::string("unknown error") : error));
+        return false;
+    }
+
+    // Recovery is an unsaved edit: the author still has to commit it with Save.
+    GetScene().MarkDirty();
+    m_GameEngine.RefreshSceneObjects();
+    m_Terminal.add_text("Restored autosave for map '" + loaded_snapshot.m_MapId + "'.", term::Severity::Debug);
+    return true;
 }
 
 GameMap* GameEditor::GetActiveMap()
@@ -742,6 +934,53 @@ Vector2 GameEditor::GetViewportCenterWorld()
         camera);
 }
 
+void GameEditor::SetPlayState(EPlayState state)
+{
+    if (m_PlayState == state)
+    {
+        return;
+    }
+
+    const EPlayState previous = m_PlayState;
+    m_PlayState = state;
+
+    if (state == EPlayState::Stopped)
+    {
+        // A pending step belongs to the session that is ending.
+        m_bStepRequested = false;
+    }
+    else if (previous == EPlayState::Stopped)
+    {
+        // Scene edits made while stopped must reach gameplay before the first
+        // Update() of this playback session.
+        m_GameEngine.RefreshSceneObjects();
+    }
+
+    // Panels outside this class only know b_IsPlaying; keep it as "not stopped"
+    // so editing stays disabled while playing and while paused. Pause/resume
+    // never change it, which is what preserves the camera across those moves.
+    b_IsPlaying = (m_PlayState != EPlayState::Stopped);
+}
+
+void GameEditor::StepOnce()
+{
+    if (m_PlayState == EPlayState::Stopped)
+    {
+        SetPlayState(EPlayState::Paused);
+    }
+    m_bStepRequested = true;
+}
+
+bool GameEditor::b_ConsumeStepRequest()
+{
+    if (!m_bStepRequested)
+    {
+        return false;
+    }
+    m_bStepRequested = false;
+    return true;
+}
+
 void GameEditor::UpdatePlayStateCamera()
 {
     if (b_IsPlaying == m_bWasPlaying)
@@ -767,6 +1006,233 @@ void GameEditor::UpdatePlayStateCamera()
     m_bWasPlaying = b_IsPlaying;
 }
 
+bool GameEditor::b_IsSceneObjectSelected(uint32_t id) const
+{
+    return std::ranges::find(m_SelectedSceneObjectIds, id) != m_SelectedSceneObjectIds.end();
+}
+
+bool GameEditor::b_IsEditorEntitySelected(uint64_t id) const
+{
+    return std::ranges::find(m_SelectedEditorEntityIds, id) != m_SelectedEditorEntityIds.end();
+}
+
+std::size_t GameEditor::GetSelectionCount() const
+{
+    if (m_SelectionKind == EEditorSelectionKind::SceneObject)
+    {
+        return m_SelectedSceneObjectIds.size();
+    }
+    if (m_SelectionKind == EEditorSelectionKind::GameplayEntity)
+    {
+        return m_SelectedEditorEntityIds.size();
+    }
+    return 0;
+}
+
+void GameEditor::SelectSceneObject(uint32_t id)
+{
+    m_SelectionKind = EEditorSelectionKind::SceneObject;
+    m_SelectedSceneObjectIds.clear();
+    if (id != 0)
+    {
+        m_SelectedSceneObjectIds.push_back(id);
+    }
+    m_SelectedSceneObjectId = id;
+    m_SelectedEditorEntityId = 0;
+    m_SelectedEditorEntityIds.clear();
+}
+
+void GameEditor::ToggleSceneObjectSelection(uint32_t id)
+{
+    if (id == 0)
+    {
+        return;
+    }
+
+    if (m_SelectionKind != EEditorSelectionKind::SceneObject)
+    {
+        SelectSceneObject(id);
+        return;
+    }
+
+    const auto found = std::ranges::find(m_SelectedSceneObjectIds, id);
+    if (found != m_SelectedSceneObjectIds.end())
+    {
+        m_SelectedSceneObjectIds.erase(found);
+        if (m_SelectedSceneObjectIds.empty())
+        {
+            ClearSelection();
+            return;
+        }
+        if (m_SelectedSceneObjectId == id)
+        {
+            m_SelectedSceneObjectId = m_SelectedSceneObjectIds.back();
+        }
+        return;
+    }
+
+    m_SelectedSceneObjectIds.push_back(id);
+    m_SelectedSceneObjectId = id;
+}
+
+void GameEditor::AddSceneObjectToSelection(uint32_t id)
+{
+    if (id == 0)
+    {
+        return;
+    }
+    if (m_SelectionKind != EEditorSelectionKind::SceneObject)
+    {
+        SelectSceneObject(id);
+        return;
+    }
+    if (!b_IsSceneObjectSelected(id))
+    {
+        m_SelectedSceneObjectIds.push_back(id);
+    }
+    m_SelectedSceneObjectId = id;
+}
+
+void GameEditor::SelectSceneObjects(const std::vector<uint32_t>& ids)
+{
+    if (ids.empty())
+    {
+        ClearSelection();
+        return;
+    }
+
+    m_SelectionKind = EEditorSelectionKind::SceneObject;
+    m_SelectedSceneObjectIds = ids;
+    m_SelectedSceneObjectId = ids.back();
+    m_SelectedEditorEntityId = 0;
+    m_SelectedEditorEntityIds.clear();
+}
+
+void GameEditor::RemoveSceneObjectFromSelection(uint32_t id)
+{
+    const auto found = std::ranges::find(m_SelectedSceneObjectIds, id);
+    if (found == m_SelectedSceneObjectIds.end())
+    {
+        return;
+    }
+
+    m_SelectedSceneObjectIds.erase(found);
+    if (m_SelectedSceneObjectIds.empty())
+    {
+        ClearSelection();
+    }
+    else if (m_SelectedSceneObjectId == id)
+    {
+        m_SelectedSceneObjectId = m_SelectedSceneObjectIds.back();
+    }
+}
+
+void GameEditor::SelectEditorEntity(uint64_t id)
+{
+    m_SelectionKind = EEditorSelectionKind::GameplayEntity;
+    m_SelectedEditorEntityIds.clear();
+    if (id != 0)
+    {
+        m_SelectedEditorEntityIds.push_back(id);
+    }
+    m_SelectedEditorEntityId = id;
+    m_SelectedSceneObjectId = 0;
+    m_SelectedSceneObjectIds.clear();
+}
+
+void GameEditor::ToggleEditorEntitySelection(uint64_t id)
+{
+    if (id == 0)
+    {
+        return;
+    }
+    if (m_SelectionKind != EEditorSelectionKind::GameplayEntity)
+    {
+        SelectEditorEntity(id);
+        return;
+    }
+
+    const auto found = std::ranges::find(m_SelectedEditorEntityIds, id);
+    if (found != m_SelectedEditorEntityIds.end())
+    {
+        m_SelectedEditorEntityIds.erase(found);
+        if (m_SelectedEditorEntityIds.empty())
+        {
+            ClearSelection();
+            return;
+        }
+        if (m_SelectedEditorEntityId == id)
+        {
+            m_SelectedEditorEntityId = m_SelectedEditorEntityIds.back();
+        }
+        return;
+    }
+
+    m_SelectedEditorEntityIds.push_back(id);
+    m_SelectedEditorEntityId = id;
+}
+
+void GameEditor::AddEditorEntityToSelection(uint64_t id)
+{
+    if (id == 0)
+    {
+        return;
+    }
+    if (m_SelectionKind != EEditorSelectionKind::GameplayEntity)
+    {
+        SelectEditorEntity(id);
+        return;
+    }
+    if (!b_IsEditorEntitySelected(id))
+    {
+        m_SelectedEditorEntityIds.push_back(id);
+    }
+    m_SelectedEditorEntityId = id;
+}
+
+void GameEditor::SelectEditorEntities(const std::vector<uint64_t>& ids)
+{
+    if (ids.empty())
+    {
+        ClearSelection();
+        return;
+    }
+
+    m_SelectionKind = EEditorSelectionKind::GameplayEntity;
+    m_SelectedEditorEntityIds = ids;
+    m_SelectedEditorEntityId = ids.back();
+    m_SelectedSceneObjectId = 0;
+    m_SelectedSceneObjectIds.clear();
+}
+
+void GameEditor::RemoveEditorEntityFromSelection(uint64_t id)
+{
+    const auto found = std::ranges::find(m_SelectedEditorEntityIds, id);
+    if (found == m_SelectedEditorEntityIds.end())
+    {
+        return;
+    }
+
+    m_SelectedEditorEntityIds.erase(found);
+    if (m_SelectedEditorEntityIds.empty())
+    {
+        ClearSelection();
+    }
+    else if (m_SelectedEditorEntityId == id)
+    {
+        m_SelectedEditorEntityId = m_SelectedEditorEntityIds.back();
+    }
+}
+
+void GameEditor::ClearSelection()
+{
+    m_SelectionKind = EEditorSelectionKind::None;
+    m_SelectedSceneObjectId = 0;
+    m_SelectedEditorEntityId = 0;
+    m_SelectedSceneObjectIds.clear();
+    m_SelectedEditorEntityIds.clear();
+}
+
 void GameEditor::RefreshEditorEntities()
 {
     GameMap* active_map = GetActiveMap();
@@ -776,6 +1242,9 @@ void GameEditor::RefreshEditorEntities()
         m_bHasSavedViewCamera = false;
         m_bWasPlaying = b_IsPlaying;
         ClearSelection();
+        // Commands hold Scene references and gameplay pointers; a map swap
+        // makes both stale.
+        m_CommandStack.Clear();
     }
 
     m_EditorEntities.clear();
@@ -784,7 +1253,7 @@ void GameEditor::RefreshEditorEntities()
         return;
     }
 
-    const std::span<const t_EditorEntity> registry = active_map->GetEditorEntities();
+    const auto& registry = active_map->GetEditorEntities();
     m_EditorEntities.reserve(registry.size());
     for (const t_EditorEntity& entity : registry)
     {
@@ -805,16 +1274,43 @@ void GameEditor::RefreshEditorEntities()
         ref.m_Position3D = entity.m_Position3D;
         ref.m_Size3D = entity.m_Size3D;
         ref.m_Origin3D = entity.m_Origin3D;
+        ref.m_Rotation3D = entity.m_Rotation3D;
+        ref.m_Properties = entity.m_Properties;
+        ref.m_PropertyCount = entity.m_PropertyCount;
         m_EditorEntities.push_back(std::move(ref));
     }
 
-    if (m_SelectionKind == EEditorSelectionKind::SceneObject && GetSelectedSceneObject() == nullptr)
+    // Drop ids the refreshed map no longer owns. Stop at the first invalid
+    // primary so the selection always has a live Inspector target.
+    if (m_SelectionKind == EEditorSelectionKind::SceneObject)
     {
-        ClearSelection();
+        std::erase_if(m_SelectedSceneObjectIds,
+            [this](uint32_t id) { return m_GameEngine.GetScene().FindObject(id) == nullptr; });
+        if (m_SelectedSceneObjectIds.empty())
+        {
+            ClearSelection();
+        }
+        else if (!b_IsSceneObjectSelected(m_SelectedSceneObjectId))
+        {
+            m_SelectedSceneObjectId = m_SelectedSceneObjectIds.back();
+        }
     }
-    else if (m_SelectionKind == EEditorSelectionKind::GameplayEntity && GetSelectedEditorEntity() == nullptr)
+    else if (m_SelectionKind == EEditorSelectionKind::GameplayEntity)
     {
-        ClearSelection();
+        std::erase_if(m_SelectedEditorEntityIds,
+            [this](uint64_t id)
+            {
+                return std::ranges::find_if(m_EditorEntities, [id](const FEditorEntityRef& entity)
+                           { return entity.m_Id == id; }) == m_EditorEntities.end();
+            });
+        if (m_SelectedEditorEntityIds.empty())
+        {
+            ClearSelection();
+        }
+        else if (!b_IsEditorEntitySelected(m_SelectedEditorEntityId))
+        {
+            m_SelectedEditorEntityId = m_SelectedEditorEntityIds.back();
+        }
     }
 }
 
@@ -823,10 +1319,26 @@ void GameEditor::InvalidateEditorEntities()
     m_EditorEntities.clear();
     m_LastActiveMap = nullptr;
     ClearSelection();
+    m_CommandStack.Clear();
 }
 
 void GameEditor::CloseProject()
 {
+    // The export worker reads project paths and the GameLogic DLL; tearing the
+    // session down first would leave it writing into a half-destroyed project.
+    if (m_ExportState.m_bIsExporting.load())
+    {
+        LogSessionError("Cannot close the project while an export is running.");
+        return;
+    }
+
+    CancelBuild();
+    if (m_BuildThread.joinable())
+    {
+        m_BuildThread.join();
+    }
+
+    m_AutoSaveElapsedSeconds = 0.0f;
     CleanupProject();
     ProjectManager::CloseProject();
     m_SceneSettings.m_SceneWidth = 1280;
@@ -880,13 +1392,49 @@ void GameEditor::Run()
         UpdatePerformanceMetrics();
 
         float delta_time = GetFrameTime();
+
+        // Periodic crash-recovery snapshot. Only unsaved, stopped edits are
+        // worth capturing; the snapshot never clears the dirty flag.
+        const t_EditorPreferences& preferences = EditorPreferences::GetInstance().GetPreferences();
+        const int auto_save_interval = std::clamp(preferences.AutoSaveIntervalSeconds, 10, 3600);
+        const bool b_can_autosave = preferences.AutoSaveEnabled && !b_IsPlaying && GetScene().b_IsDirty();
+        if (b_can_autosave)
+        {
+            m_AutoSaveElapsedSeconds += delta_time;
+            if (m_AutoSaveElapsedSeconds >= static_cast<float>(auto_save_interval))
+            {
+                m_AutoSaveElapsedSeconds = 0.0f;
+                const std::string active_map_id = m_GameEngine.GetActiveSceneKey();
+                if (!active_map_id.empty())
+                {
+                    std::string autosave_error;
+                    if (!Autosave::b_Save(
+                            ProjectManager::GetCurrent().m_RootPath, active_map_id, GetScene(), autosave_error))
+                    {
+                        m_Terminal.add_text("Autosave failed: " + autosave_error, term::Severity::Error);
+                    }
+                }
+            }
+        }
+        else
+        {
+            m_AutoSaveElapsedSeconds = 0.0f;
+        }
+
         m_GameEngine.SetViewportSize(m_SceneSettings.m_SceneWidth, m_SceneSettings.m_SceneHeight);
         UpdatePlayStateCamera();
         SyncEditorCamera3D();
         ApplyEditorViewCamera3D();
-        if (b_IsPlaying)
+        const bool b_step_requested = b_ConsumeStepRequest();
+        if (m_PlayState == EPlayState::Playing)
         {
             m_GameEngine.UpdateMap(delta_time);
+        }
+        else if (b_step_requested)
+        {
+            // One step is a fixed-size frame so stepping stays deterministic
+            // regardless of the editor's frame time.
+            m_GameEngine.UpdateMap(1.0f / 60.0f);
         }
 
         // Handle deferred texture recreation outside ImGui render loop to avoid OpenGL crashes
@@ -988,7 +1536,11 @@ void GameEditor::Close()
     config.scene_width = m_SceneSettings.m_SceneWidth;
     config.scene_height = m_SceneSettings.m_SceneHeight;
     config.scene_fps = m_SceneSettings.m_TargetFPS;
-    GameConfig::GetInstance().m_bSaveToFile("config.ini");
+    // Save beside the executable: the editor may be launched from a desktop
+    // shortcut whose working directory is not the install directory.
+    const fs::path exe_config = PlatformInfo::GetExecutablePath().parent_path() / "config.ini";
+    const std::string config_path = exe_config.empty() ? std::string("config.ini") : exe_config.string();
+    GameConfig::GetInstance().m_bSaveToFile(config_path);
 
     if (ProjectManager::b_HasOpenProject())
     {
@@ -1059,11 +1611,14 @@ bool GameEditor::b_ReloadGameLogic()
     // pointers before the swap; panels may still draw later this frame.
     InvalidateEditorEntities();
 
-    bool b_WasPlaying = b_IsPlaying;
-    b_IsPlaying = false;
+    // Pause playback around the swap, then restore the exact previous state.
+    // SetPlayState only updates b_IsPlaying here, so UpdatePlayStateCamera keeps
+    // the saved camera intact across the reload.
+    const EPlayState previous_state = m_PlayState;
+    SetPlayState(EPlayState::Stopped);
 
-    bool b_Ok = m_LogicLoader.b_ReloadGameLogic();
-    b_IsPlaying = b_WasPlaying;
+    const bool b_Ok = m_LogicLoader.b_ReloadGameLogic();
+    SetPlayState(previous_state);
 
     return b_Ok;
 }
@@ -1117,29 +1672,48 @@ void GameEditor::CompileGameLogic()
     }
     m_BuildCancel = std::make_shared<std::atomic<bool>>(false);
 
-    // rwcli holds this lock while it builds. Linking the same GameLogic.dll
-    // from two processes at once corrupts the output, so refuse instead.
+    // Both the editor and rwcli link the same GameLogic module. Acquire the
+    // cross-process lock instead of only observing it, otherwise a build
+    // started here can overlap an agent build that starts a moment later.
+    fs::path locked_project_root;
+    std::shared_ptr<void> build_lock;
     if (ProjectManager::b_HasOpenProject())
     {
-        AgentLock::FInfo lock_info;
-        if (AgentLock::b_Query(ProjectManager::GetCurrent().m_RootPath, lock_info))
+        locked_project_root = ProjectManager::GetCurrent().m_RootPath;
+        std::string lock_error;
+        if (!AgentLock::b_Acquire(locked_project_root, "editor build", lock_error))
         {
             m_bShowTerminal = true;
             m_Terminal.SelectConsole();
-            m_Terminal.add_text("Build skipped: project is locked by rwcli (pid " + std::to_string(lock_info.m_Pid) +
-                    "). Wait for the agent build to finish.",
-                term::Severity::Error);
+            m_Terminal.add_text(
+                "Build skipped: " + lock_error + ". Wait for the other build to finish.", term::Severity::Error);
             bShowMessageLog = true;
             return;
         }
+
+        struct FLockGuard
+        {
+            fs::path m_Root;
+            ~FLockGuard() { AgentLock::Release(m_Root); }
+        };
+        build_lock = std::shared_ptr<void>(
+            new FLockGuard{ locked_project_root }, [](void* pointer) { delete static_cast<FLockGuard*>(pointer); });
     }
 
     b_IsCompiling = true;
-    b_IsPlaying = false;
+    SetPlayState(EPlayState::Stopped);
+
+    // Unknown values in the preferences file fall back to Release so a stale
+    // hand-edited config cannot produce an unconfigured build.
+    std::string build_config = EditorPreferences::GetInstance().GetPreferences().BuildConfig;
+    if (build_config != "Debug" && build_config != "Release" && build_config != "RelWithDebInfo")
+    {
+        build_config = "Release";
+    }
 
     m_bShowTerminal = true;
     m_Terminal.SelectConsole();
-    m_Terminal.add_text("Starting build process...", term::Severity::Debug);
+    m_Terminal.add_text("Starting build process (" + build_config + ")...", term::Severity::Debug);
 
     BuildStatus = EBuildStatus::Compiling;
     {
@@ -1147,78 +1721,108 @@ void GameEditor::CompileGameLogic()
         BuildMessages.clear();
     }
 
-    std::string build_cmd;
-    std::string app_dir = GetApplicationDirectory();
-
-    if (ProjectManager::b_HasOpenProject())
+    const fs::path app_dir = GetApplicationDirectory();
+    const fs::path tools_dir = ProjectManager::GetToolsDirectory();
+    fs::path cmake_exe = tools_dir / "cmake" / "bin" / rw::platform::ExecutableName("cmake");
+    if (!fs::exists(cmake_exe))
     {
-        const auto& proj = ProjectManager::GetCurrent();
-        std::filesystem::path raywaves_dir = std::filesystem::path(proj.m_RootPath) / ".raywaves";
-        std::string path_str = raywaves_dir.string();
-        if (!EditorUtils::IsShellSafe(path_str))
+        const fs::path system_cmake = PlatformInfo::FindExecutable("cmake");
+        if (!system_cmake.empty())
         {
-            build_cmd = "echo ERROR: Project path contains unsafe characters.";
+            cmake_exe = system_cmake;
         }
-        else
+    }
+    const fs::path setup_tool = tools_dir / (rw::platform::b_IsWindows ? "setup_tools.ps1" : "setup_tools.sh");
+    const bool b_has_project = ProjectManager::b_HasOpenProject();
+
+    fs::path project_root = app_dir;
+    fs::path source_dir = app_dir;
+    fs::path build_dir = app_dir;
+    if (b_has_project)
+    {
+        project_root = ProjectManager::GetCurrent().m_RootPath;
+        source_dir = project_root / ".raywaves";
+        build_dir = source_dir / "build";
+    }
+
+    m_Terminal.add_text("Executing: cmake build", term::Severity::Debug);
+
+    auto cancel = m_BuildCancel;
+    m_BuildThread = std::thread(
+        [this, cancel, build_lock, app_dir, cmake_exe, setup_tool, project_root, source_dir, build_dir, b_has_project,
+            build_config]()
         {
-            // Ensure bundled cmake exists. The fetch runs on the build
-            // worker (prepended to build_cmd), never on the UI thread:
-            // a first-time CMake download would otherwise freeze the
-            // editor for its whole duration.
-            fs::path cmake_exe = ProjectManager::GetToolsDirectory() / "cmake" / "bin" / "cmake.exe";
-            std::string setup_prefix;
+            // Keep the cross-process lock alive for the whole build; the
+            // shared_ptr releases it on every exit path, including cancel.
+            (void)build_lock;
+            auto run = [this, cancel](const std::vector<std::string>& argv, const fs::path& working_dir)
+            {
+                if (cancel->load())
+                {
+                    return false;
+                }
+                return ProcessRunner::RunAndWaitCommand(
+                    argv, working_dir.string(),
+                    [this, cancel](std::string_view line, bool is_error)
+                    {
+                        if (cancel->load())
+                        {
+                            return;
+                        }
+                        ParseBuildLine(line);
+                        m_Terminal.add_text(line, is_error ? term::Severity::Error : term::Severity::Debug);
+                    },
+                    cancel);
+            };
+
+            bool b_ok = true;
             if (!fs::exists(cmake_exe))
             {
                 m_Terminal.add_text("Downloading CMake (first-time setup, in background)...", term::Severity::Debug);
-                setup_prefix = "powershell -ExecutionPolicy Bypass -File \"" +
-                    (ProjectManager::GetToolsDirectory() / "setup_zig.ps1").string() +
-                    "\" -SkipZig -SkipRcEdit -SkipNinja && ";
+                std::vector<std::string> setup_argv;
+                if (rw::platform::b_IsWindows)
+                {
+                    setup_argv = { "powershell", "-ExecutionPolicy", "Bypass", "-File", setup_tool.string(), "-SkipZig",
+                        "-SkipRcEdit", "-SkipNinja" };
+                }
+                else
+                {
+                    setup_argv = { "bash", setup_tool.string(), "--skip-zig", "--skip-rcedit", "--skip-ninja" };
+                }
+                b_ok = run(setup_argv, project_root);
             }
 
-            std::string cmake_path = "\"" + cmake_exe.string() + "\"";
+            if (b_ok && b_has_project)
+            {
+                // Project folders are portable, but CMake caches contain
+                // absolute paths. Try a normal configure, then --fresh.
+                b_ok = run({ cmake_exe.string(), "-G", "Ninja", source_dir.string(), "-B", build_dir.string(),
+                               "-DCMAKE_BUILD_TYPE=" + build_config },
+                    project_root);
+                if (!b_ok)
+                {
+                    b_ok = run({ cmake_exe.string(), "--fresh", "-G", "Ninja", source_dir.string(), "-B",
+                                   build_dir.string(), "-DCMAKE_BUILD_TYPE=" + build_config },
+                        project_root);
+                }
+                if (b_ok)
+                {
+                    b_ok = run(
+                        { cmake_exe.string(), "--build", build_dir.string(), "--config", build_config }, project_root);
+                }
+            }
+            else if (b_ok)
+            {
+                // Dev environment fallback: build the bundled GameLogic target.
+                b_ok = run({ cmake_exe.string(), "--build", app_dir.string(), "--target", "GameLogic" }, app_dir);
+            }
 
-            // Project folders are portable, but CMake caches contain absolute paths.
-            // Try normal configure first, if it fails (e.g. moved project), fallback to --fresh.
-            build_cmd = setup_prefix + "cd /d \"" + path_str + "\" && (" + cmake_path + " -G Ninja . -B build || " +
-                cmake_path + " --fresh -G Ninja . -B build) && " + cmake_path + " --build build --config Release";
-        }
-    }
-    else
-    {
-        // Dev environment fallback: build the bundled GameLogic target.
-        // Same rule as above: any setup runs on the worker, not the UI.
-        fs::path cmakeExe = ProjectManager::GetToolsDirectory() / "cmake" / "bin" / "cmake.exe";
-        std::string setupPrefix;
-        if (!fs::exists(cmakeExe))
-        {
-            m_Terminal.add_text("Downloading CMake (first-time setup, in background)...", term::Severity::Debug);
-            setupPrefix = "powershell -ExecutionPolicy Bypass -File \"" +
-                (ProjectManager::GetToolsDirectory() / "setup_zig.ps1").string() +
-                "\" -SkipZig -SkipRcEdit -SkipNinja && ";
-        }
-        build_cmd = setupPrefix + "\"\"" + cmakeExe.string() + "\" --build \"" + app_dir + "\" --target GameLogic\"";
-    }
-
-    m_Terminal.add_text("Executing: " + build_cmd, term::Severity::Debug);
-
-    auto cancel = m_BuildCancel;
-    m_BuildThread = ProcessRunner::RunBuildCommand(
-        build_cmd,
-        [this, cancel](std::string_view line, bool isError)
-        {
-            if (cancel->load())
-                return;
-            ParseBuildLine(line);
-            m_Terminal.add_text(line, isError ? term::Severity::Error : term::Severity::Debug);
-        },
-        [this, cancel](bool success)
-        {
             if (cancel->load())
             {
                 b_IsCompiling = false;
                 return;
             }
-            if (success)
+            if (b_ok)
             {
                 m_Terminal.add_text("Build Successful.", term::Severity::Debug);
                 BuildStatus = EBuildStatus::Success;
@@ -1233,6 +1837,5 @@ void GameEditor::CompileGameLogic()
                 NotificationTimer = 10.0f;
             }
             b_IsCompiling = false;
-        },
-        cancel);
+        });
 }

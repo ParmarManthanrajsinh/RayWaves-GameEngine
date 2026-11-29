@@ -108,12 +108,13 @@ void DemoLevel::Reset()
     Slime3.SetPatrolBounds(1100, 1400);
     m_Slimes.push_back(Slime3);
 
-    AddEntity("Player", m_Player.GetEditorPosition(), &m_PlayerEditorSize, { .Origin = { -16.0f, 16.0f } });
+    AddEntity("Player", m_Player.GetEditorPosition(), &m_PlayerEditorSize,
+        { .Origin = { -16.0f, 16.0f }, .Rotation = m_Player.GetEditorRotation() });
 
     for (size_t index = 0; index < m_Slimes.size(); ++index)
     {
         AddEntity("Slime " + std::to_string(index + 1), m_Slimes[index].GetEditorPosition(), &m_SlimeEditorSize,
-            { .Origin = { -36.0f, -36.0f }, .Type = "Slime" });
+            { .Origin = { -36.0f, -36.0f }, .Type = "Slime", .Rotation = m_Slimes[index].GetEditorRotation() });
     }
 }
 

@@ -336,7 +336,7 @@ void Terminal::SetWorkingDirectory(std::string_view path)
     const std::filesystem::path candidate(path);
     if (std::filesystem::is_directory(candidate, error))
     {
-        m_WorkingDirectory = candidate.wstring();
+        m_WorkingDirectory = candidate.string();
     }
 }
 
@@ -377,15 +377,23 @@ void Terminal::EnsureInitialized()
 
     if (!t_PtySession::b_IsSupported())
     {
+#if defined(_WIN32)
         add_text("ConPTY is not available. Terminal shells are disabled; Windows 10 1809 or newer is required.",
             Severity::Warn);
+#else
+        add_text("PTY is not available. Terminal shells are disabled on this system.", Severity::Warn);
+#endif
         return;
     }
 
     m_Shells = DetectShells();
     if (m_Shells.empty())
     {
+#if defined(_WIN32)
         add_text("No shell was found. Install PowerShell or use Command Prompt.", Severity::Error);
+#else
+        add_text("No shell was found. Install bash, zsh, fish, or sh.", Severity::Error);
+#endif
         return;
     }
 
@@ -414,7 +422,7 @@ void Terminal::NewShellTab(const t_ShellSpec& shell)
     if (m_WorkingDirectory.empty())
     {
         std::error_code error;
-        m_WorkingDirectory = std::filesystem::current_path(error).wstring();
+        m_WorkingDirectory = std::filesystem::current_path(error).string();
     }
 
     tab->session->b_Start(shell, m_WorkingDirectory);

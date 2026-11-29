@@ -8,20 +8,24 @@
 
 ## Quick Start
 
-1. Launch `RayWaves.exe`. The Project Browser appears.
+1. Launch the editor (`RayWaves.exe` on Windows, `RayWaves` on Linux). The Project Browser appears.
 2. Click **New Project**, pick a name and location, choose a template.
 3. Once open, the editor loads. Edit `.cpp` files in your project's `GameLogic/` folder.
 4. Click **Compile** (toolbar button). Build runs automatically.
 5. Changes hot-reload in ~0.5 seconds. No restarting.
 
-> **Tip:** Double-click a `project.raywaves` file in Explorer (after registering file association under *Tools -> Register .raywaves file association*) to skip the browser.
+On Linux, launch the editor with `./RayWaves` (or `./RayWaves --project /path/to/MyGame`)
+and build with `./rwcli build /path/to/MyGame --json`. The gameplay module is
+`GameLogic.so`; on Windows it is `GameLogic.dll`.
+
+> **Tip:** Double-click a `project.raywaves` file in your file manager (after registering file association under *Tools -> Register .raywaves file association*) to skip the browser. On Linux, the same menu writes a `.desktop` file and MIME type.
 
 ---
 
 ## Workflow
 
 ```
-Code (GameLogic/*.cpp) -> Click Compile -> DLL hot-reloads -> Play instantly
+Code (GameLogic/*.cpp) -> Click Compile -> module hot-reloads -> Play instantly
 ```
 
 You never close the game window to change code.
@@ -30,7 +34,7 @@ You never close the game window to change code.
 
 ## What Survives a Hot-Reload
 
-When you click **Compile**, the editor builds a new `GameLogic.dll`, loads it
+When you click **Compile**, the editor builds a new GameLogic module, loads it
 beside the old one (shadow copy, so the file never locks), saves state, swaps
 the map, and restores state. Concretely:
 
@@ -38,24 +42,25 @@ the map, and restores state. Concretely:
 - Anything you write in `SaveState` and read back in `LoadState` (`StateBag`
   keys: floats, ints, bools, strings, `Vector2`). This is the **only**
   supported channel for carrying game state across a reload.
-- Map registrations (`RegisterMap<>` calls inside the `s_GameMapManager == nullptr`
-  guard in `RootManager.cpp`) — they run once per process, not per reload.
+- Map registrations (`AddLevel<>` / `RegisterMap<>` calls in
+  `RootManager.cpp` or `Game.cpp`) — the new module is constructed from scratch
+  on each reload, so they run again and `Start(...)` reloads the initial map.
 - Anything `Initialize()` rebuilds from scratch (textures, sounds, fonts).
 
 **Does not survive (no):**
 - Raw pointers, texture/sound handles, or object references held in member
-  variables — the old DLL is unloaded, so its code and statics are gone.
+  variables — the old module is unloaded, so its code and statics are gone.
   Re-acquire them in `Initialize()` / `LoadState()`.
 - `static` locals or globals holding gameplay state — they die with the old
-  DLL. Put durable state in `StateBag` instead.
+  module. Put durable state in `StateBag` instead.
 - Changes to what `SaveState` writes without a matching `LoadState` reader
   (or vice versa) — missing keys silently fall back to defaults.
 
 **Rejected loads:**
 - If the editor reports a *GameLogic ABI mismatch* (or a missing
-  `GetGameLogicAbiVersion` export), your DLL was built with a different engine
-  version. Just hit **Compile** again to rebuild it — old DLLs are refused
-  rather than risk heap corruption across the DLL boundary.
+  `GetGameLogicAbiVersion` export), your module was built with a different engine
+  version. Just hit **Compile** again to rebuild it — old modules are refused
+  rather than risk heap corruption across the module boundary.
 
 **Weird state?** Press the **Restart** button to reset the map.
 
@@ -68,7 +73,7 @@ MyGame/
 ├── project.raywaves      # Manifest (name, version, scene settings)
 ├── Assets/                # Textures, sounds, fonts, <MapId>.scene
 ├── GameLogic/             # YOUR C++ GAMEPLAY CODE
-│   ├── RootManager.cpp    # DLL entry point, map registration
+│   ├── RootManager.cpp    # module entry point: AddLevel<T> + Start
 │   └── YourMap.cpp        # Any number of maps, entities, systems
 └── .raywaves/             # Auto-managed build cache (do not touch)
 ```
@@ -127,11 +132,17 @@ What `rw` handles for you:
 
 | You write | Framework does |
 |-----------|----------------|
-| `RW_GAME(MyLevel)` | The three DLL exports (`GetGameLogicAbiVersion`, `CreateGameMap`, `DestroyGameMap`). |
+| `RW_GAME(MyLevel)` | The three module exports (`GetGameLogicAbiVersion`, `CreateGameMap`, `DestroyGameMap`). |
 | `rw::IsKeyDown` / `rw::IsKeyPressed` | Replayable input for `rwcli run --input`; falls back to raylib at runtime. |
 | `Spawn(...)` | Stable entity storage, editor registration, selection outline, inspector fields. |
 | `Destroy(entity)` / `ClearEntities()` | Unregisters the entity and drops the pointer safely. |
 | `rw::Texture` | Resolves `Assets/` paths, unloads on destruction and on reload. |
+| `rw::Sound` / `rw::Music` / `rw::Font` | Move-only RAII handles; safe to reload in `OnStart`, inert without an audio device. |
+| `rw::ActionMap` | Named actions over replayable `rw::IsKey*` queries. |
+| `rw::MoveAndCollide` | Axis-separated AABB movement with hit and grounding flags. |
+| `rw::SpriteSheet` / `rw::Animator` | Uniform-grid sprite sheets and a GPU-free frame clock. |
+| `rw::Timer` / `rw::Tween` | Countdowns and eased float animation. |
+| `rw::UI` | Immediate-mode buttons, checkboxes, labels, and panels with completed-click semantics and replayable mouse input. |
 | `Cam()` | Follow, zoom, level bounds, viewport tracking, editor pan/zoom. |
 | `OnStart/OnUpdate/OnDraw` | The full `GameMap` lifecycle, including restart and hot reload. |
 | `SaveState/LoadState` | Entity transforms are carried across hot reloads automatically. |
@@ -147,10 +158,33 @@ Rules of thumb:
 - Need multiple levels? Derive from `rw::Game` instead, call
   `AddLevel<MyLevel>("play")`, `Start("play")`, and `GoTo("menu")` for
   transitions.
+- Group controls with `rw::ActionMap` instead of repeating key combinations.
+- Use `rw::MoveAndCollide` for platformer movement; it reports `b_Grounded` and
+  handles fast movement without tunnelling.
+- Load audio, fonts, and sprites in `OnStart`; the wrappers unload their old
+  handles when `OnStart` runs again after hot reload.
+- Prefer `rw::UI` for HUD/menu buttons so `rwcli run --input` can click them.
 - Want a sprite's hitbox to match its draw rect? Use `rw::Origin::Center` for
   centered entities; the editor uses the same rect for selection.
 
 The `Simple2D` template is this example in project form.
+
+### Authoring hooks
+
+- `OnSceneLoaded()` runs when the editor's `.scene` snapshot reaches the map
+  (after the initial `OnStart`, and again when playback starts). Spawn actors
+  from authored markers there:
+
+  ```cpp
+  for (const t_SceneObjectInfo* marker : SceneObjectsOfType("spawn"))
+  {
+      Spawn(marker->m_Name, marker->m_Position);
+  }
+  ```
+
+- `Entity::Expose("Speed", &m_Speed, 0.0f, 500.0f)` adds an Inspector field.
+  Values survive hot reloads; app restart resets them.
+- Scene objects are read-only markers; the engine keeps drawing their sprites.
 
 ---
 
@@ -175,21 +209,33 @@ AddEntity("Player", &m_Position, &m_Size, { .Origin = { -32.0f, -32.0f }, .Type 
 ```
 
 Use `t_EditorEntity` directly when you need 3D positions
-(`m_Position3D` / `m_Size3D`):
+(`m_Position3D` / `m_Size3D`). `m_Rotation3D` is optional Euler degrees; when it
+is set, the editor enables the 3D rotate gizmo and the Inspector rotation row:
 
 ```cpp
 t_EditorEntity entity;
-entity.m_Name = "Player";
-entity.m_Type = "Player";
-entity.m_Position = &m_Position;
-entity.m_Size = &m_Size;
-entity.m_Rotation = &m_Rotation;
+entity.m_Name = "Prop";
+entity.m_Type = "Prop";
+entity.m_Position3D = &m_Position3D;
+entity.m_Size3D = &m_Size3D;
+entity.m_Rotation3D = &m_Rotation3D;
 entity.m_Visible = &m_Visible;
 RegisterEditorEntity(entity);
 ```
 
+The 3D overload of `AddEntity` accepts the same field as an option:
+
+```cpp
+AddEntity("Prop", &m_Position3D, &m_Size3D, { .Rotation3D = &m_Rotation3D, .Type = "Prop" });
+```
+
 Keep `m_Size` (or `m_Size3D`) pointing at storage that outlives registration:
 a map member, a heap object, or an `rw::Entity`.
+
+Raw maps can also expose Inspector fields by filling a `t_EntityProperty` array
+and assigning `m_Properties` / `m_PropertyCount` on the registered entity. Keep
+the array and its `m_Name` strings alive for as long as the entity stays
+registered.
 
 Rules that keep this safe:
 
@@ -237,8 +283,16 @@ Viewport controls while stopped:
   camera is derived from the gameplay camera and owned by the editor, so the game
   camera never changes while editing.
 - `F`: frame the selected entity or scene object.
-- Click a gameplay object to select it, then drag it or use its move gizmo.
-  Hold `Ctrl` to snap.
+- `W` / `E` / `R` (or the viewport toolbar) switch between Move, Rotate, and
+  Scale tools; the shortcuts work even while the Scene hierarchy or Inspector
+  has focus. Scene objects always support all three. Gameplay entities show a
+  rotation ring only when the game exposes `.Rotation` (2D) or `.Rotation3D`
+  (3D); the bundled SlimeQuest and ThirdPerson3D templates do.
+- Click a gameplay object to select it. In Move mode you can drag it directly or
+  use the axis gizmo; Rotate mode shows a rotation ring and Scale mode shows
+  corner/edge or axis handles.
+- `Shift+G` toggles snapping. While enabled, position, angle, and scale drags
+  snap to the steps under Editor Preferences.
 - Play saves the editor camera; pause/stop restores it.
 
 3D maps render through the editor camera automatically when stopped. The only
@@ -270,7 +324,7 @@ gameplay fields are read-only; stop to edit them.
 | **ThirdPerson3D** | 1 map (raw `GameMap`, 3D) | Low | Third-person 3D starter |
 | **SlimeQuest** | Multi-map (raw `GameMap`) | Full | Reference for a production 2D game |
 
-See [GUIDE_FUNDAMENTALS.md](GUIDE_FUNDAMENTALS.md) for understanding the DLL contract, map lifecycle, StateBag, and your first map tutorial.
+See [GUIDE_FUNDAMENTALS.md](GUIDE_FUNDAMENTALS.md) for understanding the module contract, map lifecycle, StateBag, and your first map tutorial.
 
 See [GUIDE_REFERENCE.md](GUIDE_REFERENCE.md) for camera, input, audio, assets, export, and common patterns.
 

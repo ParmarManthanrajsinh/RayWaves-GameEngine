@@ -6,51 +6,42 @@
 
 ## 1. The DLL Contract
 
-RayWaves compiles your `GameLogic/` code into a **DLL** (`GameLogic.dll`). The editor loads it at runtime, calls into it, and hot-reloads it when you recompile.
+RayWaves compiles your `GameLogic/` code into a **module** (`GameLogic.dll` on Windows, `GameLogic.so` on Linux). The editor loads it at runtime, calls into it, and hot-reloads it when you recompile.
 
-Every project **must** export three symbols. Raw `GameMap` projects write them by
-hand in `RootManager.cpp`; `rw` projects generate them with `RW_GAME`.
+Every project **must** export three symbols. `RW_GAME(Type)` generates them for
+you in `RootManager.cpp` (or `Game.cpp` in the `rw` templates):
 
 ```cpp
-#include "Engine/GameMap.h"
-#include <cstdint>
+#include "rw.h"
 
-static MapManager* s_GameMapManager = nullptr;
-
-extern "C" __declspec(dllexport) uint32_t GetGameLogicAbiVersion()
+class MyGame : public rw::Game
 {
-    return RAYWAVES_GAMELOGIC_ABI_VERSION;
-}
-
-extern "C" __declspec(dllexport) GameMap* CreateGameMap()
-{
-    if (s_GameMapManager == nullptr)
+public:
+    MyGame()
     {
-        s_GameMapManager = new MapManager();
-
-        // Register all your maps here (one-time setup)
-        s_GameMapManager->RegisterMap<MyLevel>("MyLevel");
+        AddLevel<MyLevel>("MyLevel", "First level");
+        Start("MyLevel");
     }
+};
 
-    // Set which map loads first
-    s_GameMapManager->b_GotoMap("MyLevel");
-    return s_GameMapManager;
-}
-
-extern "C" __declspec(dllexport) void DestroyGameMap(GameMap* map_manager)
-{
-    delete map_manager;
-    if (map_manager == s_GameMapManager)
-        s_GameMapManager = nullptr;
-}
+// GetGameLogicAbiVersion, CreateGameMap, DestroyGameMap
+RW_GAME(MyGame)
 ```
+
+Adding a map is one line: `AddLevel<NewMap>("NewMap")` in the constructor.
+`AddLevel` accepts any `GameMap` subclass, including hand-written maps.
 
 ### Key Rules
 
 - **GetGameLogicAbiVersion** must return `RAYWAVES_GAMELOGIC_ABI_VERSION` (defined in `Engine/GameMap.h`). The editor and the standalone runtime **refuse to load** any DLL that is missing this export or returns a mismatched version — rebuild your GameLogic with the current engine version if you see this error.
-- **CreateGameMap** is called once when the DLL loads. `RegisterMap<>` calls must happen inside the `if (s_GameMapManager == nullptr)` guard — they register map types, not map instances.
-- **DestroyGameMap** is called when the editor closes or unloads the DLL. It must clean up all memory.
-- The `static` pointer outside the guard means **map registrations survive hot-reloads**. On recompile, `CreateGameMap` is called again, but `s_GameMapManager` is not null (since the global variable in the DLL persists), so registration is skipped. Only `b_GotoMap` runs to restore the current map.
+- **CreateGameMap** is called when the module loads. `RW_GAME` creates the game instance once per module load and reuses it until `DestroyGameMap`.
+- **DestroyGameMap** is called when the editor closes or unloads the module. `RW_GAME` deletes the instance inside the module, so there is no manual `delete`, static pointer, or cleanup guard to maintain.
+- Map registrations live in the game constructor. On hot reload the new module is constructed from scratch, so `AddLevel`/`RegisterMap` run again and `Start(...)` seeds the initial map. Durable gameplay state still has to go through `StateBag` (see below).
+
+> Advanced: a custom manager can still write the three exports by hand and mark
+> them with `RW_GAMELOGIC_EXPORT` from `Engine/GameLogicExports.h`. That macro is
+> portable (`__declspec(dllexport)` on Windows, `visibility("default")` on
+> Linux), so no `__declspec` belongs in your own code.
 
 ---
 
@@ -81,9 +72,9 @@ Entity transforms are saved and restored automatically.
 When you click **Compile**:
 
 1. `SaveState()` is called on the current map — you save values you want to preserve (player position, score, etc.) into the `StateBag`.
-2. The old `GameLogic.dll` is unloaded — all its memory is freed.
-3. The new `GameLogic.dll` is loaded — `CreateGameMap()` is called.
-4. `s_GameMapManager` is **null** in the new DLL (it's a fresh global), so `new MapManager()` runs and maps are re-registered.
+2. The old GameLogic module is unloaded — all its memory is freed.
+3. The new GameLogic module is loaded — `CreateGameMap()` is called.
+4. `RW_GAME` constructs a fresh game instance, so `AddLevel`/`RegisterMap` run again and `Start(...)` loads the initial map.
 5. The editor requests the previous map. `Initialize()` runs on the new map instance.
 6. `LoadState()` is called with the same `StateBag` — you restore preserved values.
 
@@ -136,7 +127,7 @@ void MyMap::LoadState(const StateBag& in)
 
 ### CRT Heap Warning
 
-StateBag allocates memory internally (for `std::string` and `std::unordered_map`). Both `RayWaves.exe` and `GameLogic.dll` **must** use the same C Runtime (CRT) to avoid heap corruption across the DLL boundary. The Zig toolchain (default) always uses dynamic CRT — safe by default. If building with MSVC, ensure both targets use `/MD` (dynamic), not `/MT` (static).
+StateBag allocates memory internally (for `std::string` and `std::unordered_map`). Both the host and the GameLogic module **must** use the same C Runtime (CRT) to avoid heap corruption across the DLL boundary. Windows uses the Zig toolchain with a dynamic CRT. Linux uses the system GCC/libstdc++ shared runtime. If building with MSVC, ensure both targets use `/MD` (dynamic), not `/MT` (static).
 
 ### Static vs Member Variables on Reload
 
@@ -154,7 +145,7 @@ This walks you through a playable level using the simple `rw` API.
 
 ### Step 1: Create a New Project
 
-1. Launch `RayWaves.exe`.
+1. Launch the editor (`RayWaves.exe` on Windows, `RayWaves` on Linux).
 2. Click **New Project**.
 3. Name it `MyGame`, choose the **Simple2D** template (the default).
 4. Click **Create**.
@@ -294,7 +285,7 @@ Compile again. Press SPACE to move from the menu to the level.
 - The actual transition happens after `Update()` returns — not immediately.
 
 When you need the low-level API instead (custom cameras, non-entity state),
-`SlimeQuest` shows the raw `GameMap` + `RootManager.cpp` path.
+`SlimeQuest` shows raw `GameMap` levels registered through `rw::Game` in `RootManager.cpp`.
 
 ---
 
@@ -323,7 +314,7 @@ Shell shortcuts:
 | `Ctrl+Home` / `Ctrl+End` | Scroll to top / bottom |
 | `Shift+PageUp` / `Shift+PageDown` | Scroll history |
 
-The shell is auto-detected in this order: PowerShell 7 (`pwsh.exe`), Windows PowerShell, then `cmd.exe`. ConPTY requires Windows 10 version 1809 or newer; on older systems the Console tab still works.
+Windows shell detection prefers PowerShell 7 (`pwsh.exe`), then Windows PowerShell, then `cmd.exe`. ConPTY requires Windows 10 version 1809 or newer. Linux uses `$SHELL`, then `/bin/bash`, `/bin/zsh`, `/bin/fish`, or `/bin/sh`.
 
 ### Common Crash Causes
 

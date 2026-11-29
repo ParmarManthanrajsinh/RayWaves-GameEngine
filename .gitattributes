@@ -8,9 +8,12 @@
 CMakeLists.txt text eol=lf
 CMakePresets.json text eol=lf
 *.md   text eol=lf
+*.sh   text eol=lf
 *.ps1  text eol=crlf
 *.bat  text eol=crlf
 *.cmd  text eol=crlf
+*.yml  text eol=lf
+*.yaml text eol=lf
 
 *.png  binary
 *.ico  binary
@@ -19,3 +22,8 @@ CMakePresets.json text eol=lf
 *.exe  binary
 *.lib  binary
 *.pdb  binary
+*.so   binary
+*.so.* binary
+*.dylib binary
+*.a    binary
+*.o    binary

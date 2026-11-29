@@ -26,8 +26,7 @@ public:
     bool b_Uses3DView() const override { return true; }
     Camera3D GetViewCamera3D() const override
     {
-        return Camera3D{ { 1.0f, 2.0f, 3.0f }, { 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, 60.0f,
-            CAMERA_PERSPECTIVE };
+        return Camera3D{ { 1.0f, 2.0f, 3.0f }, { 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, 60.0f, CAMERA_PERSPECTIVE };
     }
 };
 
@@ -169,6 +168,17 @@ TEST_CASE("MapManager: set initial map")
     mgr.SetInitialMap("start");
     mgr.Initialize();
     CHECK(mgr.b_IsCurrentMap("start"));
+}
+
+TEST_CASE("MapManager: RegisterMap is chainable")
+{
+    MapManager mgr;
+    mgr.RegisterMap<MockGameMap>("menu").RegisterMap<MockGameMap>("level").SetInitialMap("level");
+    mgr.Initialize();
+
+    CHECK(mgr.b_IsMapRegistered("menu"));
+    CHECK(mgr.b_IsMapRegistered("level"));
+    CHECK(mgr.b_IsCurrentMap("level"));
 }
 
 TEST_CASE("MapManager: standalone mode reaches new maps")

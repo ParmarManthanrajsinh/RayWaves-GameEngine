@@ -19,12 +19,20 @@ if (-not $Version) {
     $versionMatch = Select-String -Path $CMakeLists `
         -Pattern 'project\s*\(\s*RayWaves\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)' |
         Select-Object -First 1
-    $Version = if ($versionMatch) { $versionMatch.Matches[0].Groups[1].Value } else { "0.1.0" }
+    $Version = if ($versionMatch) { $versionMatch.Matches[0].Groups[1].Value } else { "0.7.0" }
 }
 
 Write-Host "Packaging RayWaves $Version ($Config)" -ForegroundColor Cyan
 Write-Host "  build:  $BuildPath"
 Write-Host "  output: $DistPath"
+
+# The distribution must include the project toolchain (CMake + Ninja) so a
+# user does not need them globally.
+if (-not (Test-Path (Join-Path $Root "Tools/cmake/bin/cmake.exe")) -or
+    -not (Test-Path (Join-Path $Root "Tools/ninja/ninja.exe"))) {
+    & powershell -ExecutionPolicy Bypass -File (Join-Path $Root "Tools/setup_tools.ps1") -SkipZig
+    if ($LASTEXITCODE -ne 0) { throw "Toolchain setup failed" }
+}
 
 function Require-Path([string]$Path, [string]$Label) {
     if (-not (Test-Path $Path)) {
@@ -131,7 +139,9 @@ Set-Content -Path (Join-Path $DistPath "VERSION") -Value $Version -Encoding asci
 Write-Host "Copying toolchain..." -ForegroundColor Yellow
 New-Item -ItemType Directory -Force -Path (Join-Path $CorePath "Tools") | Out-Null
 Copy-Item (Join-Path $Root "Tools/zig-c*.bat") (Join-Path $CorePath "Tools") -Force
+Copy-Item (Join-Path $Root "Tools/setup_tools.ps1") (Join-Path $CorePath "Tools") -Force
 Copy-Item (Join-Path $Root "Tools/setup_zig.ps1") (Join-Path $CorePath "Tools") -Force
+Copy-Item (Join-Path $Root "Tools/toolchain.ini") (Join-Path $CorePath "Tools") -Force
 if (Test-Path (Join-Path $Root "Tools/rcedit.exe")) {
     Copy-Item (Join-Path $Root "Tools/rcedit.exe") (Join-Path $CorePath "Tools") -Force
 }

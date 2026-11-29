@@ -1,8 +1,10 @@
-#include "rw.h"
 #include "ThirdPersonMap.h"
+#include "rw.h"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <raymath.h>
+#include <rlgl.h>
 
 ThirdPersonMap::ThirdPersonMap() : GameMap("Third Person 3D")
 {
@@ -42,7 +44,10 @@ void ThirdPersonMap::Initialize()
     m_Player.Reset({ 0.0f, 0.0f, 4.0f });
     m_Camera.Initialize(m_Player.GetHeadPosition());
 
-    AddEntity("Player", m_Player.GetEditorPosition3D(), &m_PlayerEditorSize, { .Type = "Player" });
+    AddEntity("Player", m_Player.GetEditorPosition3D(), &m_PlayerEditorSize,
+        { .Type = "Player", .Rotation3D = m_Player.GetEditorRotation3D() });
+    AddEntity("Editor Cube", &m_DemoPosition, &m_DemoSize,
+        { .Origin3D = { -0.5f, -0.5f, -0.5f }, .Type = "Prop", .Rotation3D = &m_DemoRotation });
 }
 
 void ThirdPersonMap::Update(float delta_time)
@@ -144,6 +149,22 @@ void ThirdPersonMap::DrawArena() const
     }
 
     DrawCubeWires({ 0.0f, 0.5f, 4.0f }, 1.0f, 1.0f, 1.0f, { 70, 190, 120, 160 });
+
+    // Editor-exposed prop: position is the transform origin, size/rotation are
+    // written by the viewport gizmos.
+    const Vector3 local_center = Vector3Add({ -0.5f, -0.5f, -0.5f }, Vector3Scale(m_DemoSize, 0.5f));
+    const Vector3 world_center = Vector3Add(m_DemoPosition,
+        Vector3Transform(local_center,
+            MatrixRotateXYZ({ m_DemoRotation.x * DEG2RAD, m_DemoRotation.y * DEG2RAD, m_DemoRotation.z * DEG2RAD })));
+
+    rlPushMatrix();
+    rlTranslatef(world_center.x, world_center.y, world_center.z);
+    const Matrix rotation =
+        MatrixRotateXYZ({ m_DemoRotation.x * DEG2RAD, m_DemoRotation.y * DEG2RAD, m_DemoRotation.z * DEG2RAD });
+    rlMultMatrixf(MatrixToFloat(rotation));
+    DrawCube({ 0.0f, 0.0f, 0.0f }, m_DemoSize.x, m_DemoSize.y, m_DemoSize.z, { 70, 120, 190, 255 });
+    DrawCubeWires({ 0.0f, 0.0f, 0.0f }, m_DemoSize.x, m_DemoSize.y, m_DemoSize.z, RAYWHITE);
+    rlPopMatrix();
 }
 
 void ThirdPersonMap::DrawHud(int width, int height) const

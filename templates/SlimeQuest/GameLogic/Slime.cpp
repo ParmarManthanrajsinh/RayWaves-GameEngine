@@ -22,6 +22,7 @@ void Slime::Initialize(Texture2D Texture, Sound DeathSound, Vector2 StartPositio
     m_DeathSound = DeathSound;
     m_Position = StartPosition;
     m_Velocity = { SPEED, 0 };
+    m_Rotation = 0.0f;
     m_bFacingRight = true;
 }
 
@@ -101,8 +102,9 @@ void Slime::Draw() const
     }
 
     // Position is center of slime, draw centered
-    Rectangle Dest = { m_Position.x - (RENDER_SIZE / 2.0f), m_Position.y - (RENDER_SIZE / 2.0f), RENDER_SIZE,
-        RENDER_SIZE };
+    // DrawTexturePro subtracts the origin from dest; with a centered rotation
+    // origin, dest is the pivot point rather than the top-left corner.
+    Rectangle Dest = { m_Position.x, m_Position.y, RENDER_SIZE, RENDER_SIZE };
 
     // Fade out during death
     auto TintColor = WHITE;
@@ -112,7 +114,7 @@ void Slime::Draw() const
         TintColor.a = static_cast<unsigned char>(Alpha * 255);
     }
 
-    DrawTexturePro(m_Texture, Source, Dest, { 0, 0 }, 0, TintColor);
+    DrawTexturePro(m_Texture, Source, Dest, { RENDER_SIZE / 2.0f, RENDER_SIZE / 2.0f }, m_Rotation, TintColor);
 }
 
 Rectangle Slime::GetHitbox() const

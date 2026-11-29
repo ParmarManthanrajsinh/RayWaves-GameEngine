@@ -13,14 +13,20 @@ public:
     TestLevel() : rw::Level("TestLevel") {}
 
     int m_StartCount = 0;
+    int m_SceneLoadCount = 0;
+    float m_Speed = 250.0f;
+    rw::Entity* m_Player = nullptr;
 
 protected:
     void OnStart() override
     {
         ++m_StartCount;
-        Spawn("Player", { 100.0f, 200.0f }, { 40.0f, 60.0f }, rw::Origin::Center);
+        m_Player = Spawn("Player", { 100.0f, 200.0f }, { 40.0f, 60.0f }, rw::Origin::Center);
+        m_Player->Expose("Speed", &m_Speed, 0.0f, 500.0f);
         Spawn("Crate", { 10.0f, 20.0f });
     }
+
+    void OnSceneLoaded() override { ++m_SceneLoadCount; }
 
     void OnSave(StateBag& out) const override { out.SetInt("test_start_count", m_StartCount); }
     void OnLoad(const StateBag& in) override { m_StartCount = in.GetInt("test_start_count", m_StartCount); }
@@ -42,13 +48,14 @@ TEST_CASE("rw::Level: Spawn registers entities with the editor")
     CHECK(player.origin.x == doctest::Approx(-20.0f));
     CHECK(player.origin.y == doctest::Approx(-30.0f));
 
-    const std::span<const t_EditorEntity> registered = level.GetEditorEntities();
+    const auto& registered = level.GetEditorEntities();
     REQUIRE(registered.size() == 2);
-    CHECK(registered[0].m_Name == "Player");
-    CHECK(registered[0].m_Position == &player.position);
-    CHECK(registered[0].m_Size == &player.size);
-    CHECK(registered[0].m_Visible == &player.visible);
-    CHECK(registered[0].m_Rotation == &player.rotation);
+    const t_EditorEntity& first = registered.front();
+    CHECK(first.m_Name == "Player");
+    CHECK(first.m_Position == &player.position);
+    CHECK(first.m_Size == &player.size);
+    CHECK(first.m_Visible == &player.visible);
+    CHECK(first.m_Rotation == &player.rotation);
 }
 
 TEST_CASE("rw::Level: Inspector size edits reach the entity")
@@ -56,9 +63,9 @@ TEST_CASE("rw::Level: Inspector size edits reach the entity")
     TestLevel level;
     level.Initialize();
 
-    std::span<t_EditorEntity> registered = level.GetEditorEntities();
+    auto& registered = level.GetEditorEntities();
     REQUIRE(!registered.empty());
-    registered[0].m_Size->x = 128.0f;
+    registered.front().m_Size->x = 128.0f;
 
     CHECK(level.Entities()[0]->size.x == doctest::Approx(128.0f));
 }
@@ -222,4 +229,68 @@ TEST_CASE("rw::Game: levels register and the initial level starts")
     CHECK(game.GetCurrentMapId() == "test");
     CHECK(game.GetCurrentMap()->GetEditorEntities().size() == 2);
     CHECK(game.GetCurrentMap()->GetMutableViewCamera() != nullptr);
+}
+
+TEST_CASE("rw::Game: GoTo switches levels and rebuilds the editor registry")
+{
+    rw::Game game;
+    game.AddLevel<TestLevel>("menu");
+    game.AddLevel<TestLevel>("play");
+    game.Start("menu");
+    game.Initialize();
+
+    REQUIRE(game.GetCurrentMapId() == "menu");
+
+    CHECK(game.GoTo("play"));
+    CHECK(game.GetCurrentMapId() == "play");
+    REQUIRE(game.GetCurrentMap() != nullptr);
+    CHECK(game.GetCurrentMap()->GetEditorEntities().size() == 2);
+}
+
+TEST_CASE("rw::Level: exposed properties reach the editor and survive reload")
+{
+    TestLevel level;
+    level.Initialize();
+
+    REQUIRE(!level.Entities().empty());
+    rw::Entity* player = level.Entities()[0].get();
+    REQUIRE(player->m_EditorEntity != nullptr);
+    REQUIRE(player->m_EditorEntity->m_PropertyCount == 1);
+    CHECK(player->m_EditorEntity->m_Properties[0].m_Type == EEntityPropertyType::Float);
+    REQUIRE(player->m_EditorEntity->m_Properties[0].m_Name != nullptr);
+    CHECK(std::string(player->m_EditorEntity->m_Properties[0].m_Name) == "Speed");
+    CHECK(*static_cast<float*>(player->m_EditorEntity->m_Properties[0].m_Data) == doctest::Approx(250.0f));
+
+    // Simulate an Inspector edit, then round-trip through the reload state.
+    level.m_Speed = 123.0f;
+    StateBag bag;
+    level.SaveState(bag);
+
+    TestLevel reloaded;
+    reloaded.Initialize();
+    reloaded.LoadState(bag);
+    CHECK(reloaded.m_Speed == doctest::Approx(123.0f));
+    CHECK(reloaded.Entities()[0]->m_EditorEntity->m_PropertyCount == 1);
+}
+
+TEST_CASE("rw::Level: scene objects are readable by type")
+{
+    TestLevel level;
+    level.Initialize();
+    CHECK(level.m_SceneLoadCount == 0);
+
+    t_SceneObjectView marker{};
+    marker.m_Id = 7;
+    marker.m_Name = "Start";
+    marker.m_Type = "spawn";
+    marker.m_Position = { 64.0f, 128.0f };
+    level.SetSceneObjects(&marker, 1);
+
+    CHECK(level.m_SceneLoadCount == 1);
+    REQUIRE(level.SceneObjects().size() == 1);
+    const auto spawns = level.SceneObjectsOfType("spawn");
+    REQUIRE(spawns.size() == 1);
+    CHECK(spawns.front()->m_Name == "Start");
+    CHECK(spawns.front()->m_Position.x == doctest::Approx(64.0f));
+    CHECK(level.SceneObjectsOfType("decor").empty());
 }

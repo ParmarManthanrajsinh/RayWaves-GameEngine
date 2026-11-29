@@ -9,7 +9,9 @@ struct t_Project
     std::string m_EngineVersion;
     std::string m_SourceDir = "GameLogic";
     std::string m_AssetDir = "Assets";
-    std::string m_EntryDll = "GameLogic.dll";
+    // Logical module stem. The platform suffix (.dll/.so) is resolved at load
+    // time so a project folder stays portable between Windows and Linux.
+    std::string m_EntryDll = "GameLogic";
     std::string m_IconPath = "";
 
     std::string m_SourcePath;
@@ -23,6 +25,17 @@ struct t_Project
     int m_SceneWidth = 1280;
     int m_SceneHeight = 720;
     int m_TargetFPS = 60;
+
+    // Export settings. An empty name falls back to the project name, and an
+    // empty path falls back to the "export" folder beside the manifest.
+    std::string m_ExportName;
+    std::string m_ExportPath = "export";
+    int m_ExportWidth = 1280;
+    int m_ExportHeight = 720;
+    int m_ExportFPS = 60;
+    bool m_bExportFullscreen = false;
+    bool m_bExportResizable = true;
+    bool m_bExportVSync = true;
 
     bool m_bLoadFromFile(std::string_view manifest_path);
     bool m_bSaveToFile() const;

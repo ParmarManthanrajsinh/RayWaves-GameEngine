@@ -5,11 +5,20 @@
 #include "Engine/Scene.h"
 #include "doctest/doctest.h"
 #include "support/TempDir.h"
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <string>
 
 namespace
 {
+std::string s_ReadAll(const std::filesystem::path& path)
+{
+    std::ifstream file(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+}
+
 class SceneTestMap : public GameMap
 {
 public:
@@ -17,6 +26,9 @@ public:
     void Initialize() override {}
     void Update(float /*delta_time*/) override {}
     void Draw() override {}
+    void OnSceneChanged() override { ++m_ScenePushes; }
+
+    int m_ScenePushes = 0;
 };
 
 class SceneMapA : public GameMap
@@ -87,10 +99,13 @@ TEST_CASE("Scene: duplicate keeps values but not GPU handles")
     source.m_TexturePath = "crate.png";
     source.m_Position = { 10.0f, 20.0f };
     source.m_Layer = 4;
+    // DuplicateObject appends and can reallocate the vector, so capture the
+    // id before it runs instead of reading through source afterwards.
+    const uint32_t source_id = source.m_Id;
 
-    t_SceneObject* copy = scene.DuplicateObject(source.m_Id);
+    t_SceneObject* copy = scene.DuplicateObject(source_id);
     REQUIRE(copy != nullptr);
-    CHECK(copy->m_Id != source.m_Id);
+    CHECK(copy->m_Id != source_id);
     CHECK(copy->m_Name == "Crate");
     CHECK(copy->m_TexturePath == "crate.png");
     CHECK(copy->m_Texture.id == 0);
@@ -106,6 +121,7 @@ TEST_CASE("Scene: save and load roundtrip")
 
     Scene scene;
     t_SceneObject& object = scene.AddObject("Player");
+    object.m_Type = "spawn";
     object.m_TexturePath = "player.png";
     object.m_Position = { 100.5f, 220.25f };
     object.m_Rotation = 45.0f;
@@ -125,6 +141,7 @@ TEST_CASE("Scene: save and load roundtrip")
     const t_SceneObject& copy = loaded.GetObjects().front();
     CHECK(copy.m_Id == 1);
     CHECK(copy.m_Name == "Player");
+    CHECK(copy.m_Type == "spawn");
     CHECK(copy.m_TexturePath == "player.png");
     CHECK(copy.m_Position.x == doctest::Approx(100.5f));
     CHECK(copy.m_Position.y == doctest::Approx(220.25f));
@@ -139,6 +156,71 @@ TEST_CASE("Scene: save and load roundtrip")
     CHECK(copy.m_Tint.a == 40);
     CHECK(copy.m_Layer == 3);
     CHECK(!copy.m_bVisible);
+}
+
+TEST_CASE("Scene: saving twice keeps the previous file as a backup")
+{
+    TempDir temp_dir("raywaves_scene_backup");
+    const std::filesystem::path path = temp_dir.Path() / "Backup.scene";
+    std::filesystem::path backup = path;
+    backup += ".bak";
+
+    Scene scene;
+    scene.AddObject("First");
+    REQUIRE(scene.b_SaveToFile(path.string()));
+    CHECK_FALSE(std::filesystem::exists(backup));
+    const std::string first_contents = s_ReadAll(path);
+
+    scene.AddObject("Second");
+    REQUIRE(scene.b_SaveToFile(path.string()));
+
+    REQUIRE(std::filesystem::exists(backup));
+    CHECK(s_ReadAll(backup) == first_contents);
+    CHECK(first_contents.find("name=Second") == std::string::npos);
+
+    const std::string current_contents = s_ReadAll(path);
+    CHECK(current_contents.find("name=First") != std::string::npos);
+    CHECK(current_contents.find("name=Second") != std::string::npos);
+    CHECK(current_contents != first_contents);
+}
+
+TEST_CASE("Scene: newer format version is rejected without loading objects")
+{
+    TempDir temp_dir("raywaves_scene_version_new");
+    const std::filesystem::path path = temp_dir.Path() / "Future.scene";
+    {
+        std::ofstream file(path, std::ios::binary);
+        file << "[scene]\n";
+        file << "version=999\n";
+        file << "\n";
+        file << "[object]\n";
+        file << "name=Future\n";
+    }
+
+    Scene scene;
+    CHECK_FALSE(scene.b_LoadFromFile(path.string()));
+    CHECK(scene.GetObjects().empty());
+}
+
+TEST_CASE("Scene: current format version still loads")
+{
+    TempDir temp_dir("raywaves_scene_version_current");
+    const std::filesystem::path path = temp_dir.Path() / "Current.scene";
+    {
+        std::ofstream file(path, std::ios::binary);
+        file << "[scene]\n";
+        file << "version=1\n";
+        file << "\n";
+        file << "[object]\n";
+        file << "name=Spawn\n";
+        file << "type=spawn\n";
+    }
+
+    Scene scene;
+    REQUIRE(scene.b_LoadFromFile(path.string()));
+    REQUIRE(scene.GetObjects().size() == 1);
+    CHECK(scene.GetObjects().front().m_Name == "Spawn");
+    CHECK(scene.GetObjects().front().m_Type == "spawn");
 }
 
 TEST_CASE("Scene: malformed values keep defaults")
@@ -228,6 +310,132 @@ TEST_CASE("Scene: duplicate and remove only dirty on success")
     scene.ClearDirty();
     CHECK(scene.b_RemoveObject(copy->m_Id));
     CHECK(scene.b_IsDirty());
+}
+
+TEST_CASE("Scene: draw order caches visible objects by layer")
+{
+    Scene scene;
+    const uint32_t back_id = scene.AddObject("Back").m_Id;
+    const uint32_t hidden_id = scene.AddObject("Hidden").m_Id;
+    const uint32_t mid_a_id = scene.AddObject("MidA").m_Id;
+    const uint32_t mid_b_id = scene.AddObject("MidB").m_Id;
+    const uint32_t front_id = scene.AddObject("Front").m_Id;
+
+    scene.FindObject(back_id)->m_Layer = -1;
+    scene.FindObject(hidden_id)->m_Layer = 0;
+    scene.FindObject(hidden_id)->m_bVisible = false;
+    scene.FindObject(mid_a_id)->m_Layer = 2;
+    scene.FindObject(mid_b_id)->m_Layer = 2;
+    scene.FindObject(front_id)->m_Layer = 9;
+    scene.MarkDirty();
+
+    const std::vector<uint32_t>& order = scene.GetDrawOrder();
+    REQUIRE(order.size() == 4);
+    CHECK(order[0] == back_id);
+    // Equal layers keep list order, so overlapping sprites stay stable.
+    CHECK(order[1] == mid_a_id);
+    CHECK(order[2] == mid_b_id);
+    CHECK(order[3] == front_id);
+    CHECK(std::ranges::find(order, hidden_id) == order.end());
+
+    // Repeated reads reuse the cache; no rebuild means the reference is stable.
+    CHECK(&scene.GetDrawOrder() == &order);
+}
+
+TEST_CASE("Scene: draw order rebuilds only after mark or structural edits")
+{
+    Scene scene;
+    const uint32_t a_id = scene.AddObject("A").m_Id;
+    const uint32_t b_id = scene.AddObject("B").m_Id;
+    const uint32_t c_id = scene.AddObject("C").m_Id;
+
+    scene.FindObject(a_id)->m_Layer = 0;
+    scene.FindObject(b_id)->m_Layer = 1;
+    scene.FindObject(c_id)->m_Layer = 2;
+    scene.MarkDirty();
+
+    const std::vector<uint32_t>& order = scene.GetDrawOrder();
+    REQUIRE(order.size() == 3);
+    CHECK(order[0] == a_id);
+    CHECK(order[1] == b_id);
+    CHECK(order[2] == c_id);
+
+    // Layer edits are in-place; only MarkDirty makes the cached order stale.
+    scene.FindObject(c_id)->m_Layer = -5;
+    CHECK(scene.GetDrawOrder()[2] == c_id);
+    scene.MarkDirty();
+    CHECK(scene.GetDrawOrder()[0] == c_id);
+
+    REQUIRE(scene.b_RemoveObject(a_id));
+    const std::vector<uint32_t>& after_remove = scene.GetDrawOrder();
+    REQUIRE(after_remove.size() == 2);
+    CHECK(after_remove[0] == c_id);
+    CHECK(after_remove[1] == b_id);
+
+    t_SceneObject* copy = scene.DuplicateObject(b_id);
+    REQUIRE(copy != nullptr);
+    const uint32_t copy_id = copy->m_Id;
+    const std::vector<uint32_t>& after_duplicate = scene.GetDrawOrder();
+    REQUIRE(after_duplicate.size() == 3);
+    CHECK(after_duplicate[0] == c_id);
+    CHECK(after_duplicate[1] == b_id);
+    CHECK(after_duplicate[2] == copy_id);
+
+    scene.FindObject(b_id)->m_bVisible = false;
+    scene.MarkDirty();
+    const std::vector<uint32_t>& after_hide = scene.GetDrawOrder();
+    REQUIRE(after_hide.size() == 2);
+    CHECK(after_hide[0] == c_id);
+    CHECK(after_hide[1] == copy_id);
+
+    scene.Clear();
+    CHECK(scene.GetDrawOrder().empty());
+}
+
+TEST_CASE("Scene: insert and load invalidate the cached draw order")
+{
+    Scene scene;
+    const uint32_t first_id = scene.AddObject("First").m_Id;
+    REQUIRE(scene.GetDrawOrder().size() == 1);
+
+    t_SceneObject inserted;
+    inserted.m_Id = 50;
+    inserted.m_Name = "Inserted";
+    inserted.m_Layer = -1;
+    const uint32_t inserted_id = scene.InsertObjectAt(0, inserted).m_Id;
+
+    const std::vector<uint32_t>& after_insert = scene.GetDrawOrder();
+    REQUIRE(after_insert.size() == 2);
+    CHECK(after_insert[0] == inserted_id);
+    CHECK(after_insert[1] == first_id);
+
+    TempDir temp_dir("raywaves_scene_draw_order");
+    const std::filesystem::path path = temp_dir.Path() / "DrawOrder.scene";
+    {
+        std::ofstream file(path);
+        file << "[scene]\n";
+        file << "version=1\n";
+        file << "[object]\n";
+        file << "id=7\n";
+        file << "name=LoadedBack\n";
+        file << "layer=-3\n";
+        file << "[object]\n";
+        file << "id=8\n";
+        file << "name=LoadedFront\n";
+        file << "layer=4\n";
+        file << "[object]\n";
+        file << "id=9\n";
+        file << "name=LoadedHidden\n";
+        file << "layer=5\n";
+        file << "visible=0\n";
+    }
+
+    REQUIRE(scene.b_LoadFromFile(path.string()));
+    const std::vector<uint32_t>& loaded_order = scene.GetDrawOrder();
+    REQUIRE(loaded_order.size() == 2);
+    CHECK(loaded_order[0] == 7);
+    CHECK(loaded_order[1] == 8);
+    CHECK(std::ranges::find(loaded_order, 9) == loaded_order.end());
 }
 
 TEST_CASE("Scene: empty paths are rejected")
@@ -398,6 +606,14 @@ TEST_CASE("GameEngine: loads and saves the active map scene")
     CHECK(engine.GetScene().GetObjects().front().m_Name == "Loaded");
     CHECK(engine.GetScene().GetObjects().front().m_Position.x == doctest::Approx(11.0f));
     CHECK(engine.GetScene().GetObjects().front().m_Position.y == doctest::Approx(22.0f));
+
+    CHECK(map.m_ScenePushes == 1);
+    REQUIRE(map.GetSceneObjects().size() == 1);
+    CHECK(map.GetSceneObjects().front().m_Name == "Loaded");
+
+    engine.GetScene().AddObject("Marker");
+    engine.RefreshSceneObjects();
+    CHECK(map.GetSceneObjects().size() == 2);
 
     engine.GetScene().GetObjects().front().m_Position = { 33.0f, 44.0f };
     engine.GetScene().MarkDirty();

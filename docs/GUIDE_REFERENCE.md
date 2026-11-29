@@ -86,12 +86,17 @@ The editor renders the result into the scene texture, depth buffer included.
 
 3D maps override `GameMap::b_Uses3DView()` and `GameMap::GetViewCamera3D()`,
 then register their player as an editor entity with `AddEntity`. Selecting that
-entry in the Scene panel draws a world-space translate gizmo in the viewport.
-Hold right mouse to look and fly with `WASD`/`Q`/`E` (`Shift` faster), middle-drag
-to pan, wheel to dolly, and `F` to frame the selection. Clicking the viewport
-ray-picks the nearest entity.
-2D gameplay entities use a screen-space move gizmo; scene props additionally
-get scale handles.
+entry in the Scene panel draws world-space Move/Rotate/Scale gizmos in the
+viewport. Hold right mouse to look and fly with `WASD`/`Q`/`E` (`Shift` faster),
+middle-drag to pan, wheel to dolly, and `F` to frame the selection. Clicking the
+viewport ray-picks the nearest oriented entity box.
+2D gameplay entities and scene props use the same three screen-space tools.
+Choose Move, Rotate, or Scale from the toolbar, or press `W`/`E`/`R` from any
+panel. Scene objects always expose rotation and scale. Gameplay entities need
+`.Rotation` (2D) or `.Rotation3D` (3D) in their registration; otherwise the
+Rotate tool draws a disabled ring that explains what is missing.
+`Shift+G` toggles snapping; while enabled, drags snap to the 2D/3D step, angle,
+and scale values configured in Editor Preferences.
 
 The 3D template includes `SceneTarget`, a 2x supersampling target (SSAA).
 Raylib render textures cannot request MSAA, so the scene renders at twice the
@@ -284,9 +289,9 @@ MyGame/Assets/
 The exported folder contains:
 ```
 MyGame_Export/
-├── game.exe            # Standalone runtime (no editor UI)
-├── GameLogic.dll       # Your compiled game
-├── raylib.dll          # Raylib shared library
+├── game / game.exe     # Standalone runtime (no editor UI)
+├── GameLogic.dll/.so   # Your compiled game
+├── raylib runtime      # libraylib.dll / libraylib.so*
 ├── Assets/             # All your game assets (copied from project)
 ├── config.ini          # Window config for standalone mode
 └── EngineContent/      # Engine fonts (rarely needed)
@@ -299,14 +304,14 @@ MyGame_Export/
 
 ### Verifying an Export
 
-Run `game.exe` from the exported folder. If it crashes:
+Run `game.exe` (Windows) or `./game` (Linux) from the exported folder. If it crashes:
 - Check that `Assets/` contains all required files.
 - Check that `config.ini` exists (generated during export).
 - Run from a terminal to see error output.
 
 ### Setting a Custom Icon
 
-Replace `EngineContent/icon.ico` with your own 256x256 `.ico` file before exporting. The icon is embedded into `game.exe` during the build.
+Windows export embeds `EngineContent/icon.ico` into `game.exe` with rcedit. Linux uses the raylib window icon instead.
 
 ---
 
@@ -399,11 +404,11 @@ g_GameState.score += 100;
 RequestGotoMap("NextLevel");
 ```
 
-> **Caution:** Global variables survive hot-reloads because the DLL's data segment persists. This is convenient but resets when the editor restarts. Use StateBag for persistence across restarts.
+> **Caution:** Global variables survive hot-reloads because the loaded module's data segment persists while the host keeps it mapped. This is convenient but resets when the editor restarts. Use StateBag for persistence across restarts.
 
 **Option 2: StateBag in the manager map** (survives reload and restart)
 
-Override `SaveState`/`LoadState` on your MapManager-derived class (see SlimeQuest's `RootManager.cpp`). StateBag is available to all child maps via `GameMap::SaveState`/`LoadState`.
+Override `SaveState`/`LoadState` on your `rw::Game`/`MapManager` subclass and register it with `RW_GAME`. StateBag is available to all child maps via `GameMap::SaveState`/`LoadState`.
 
 ### HUD Overlay
 

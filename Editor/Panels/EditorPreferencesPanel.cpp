@@ -3,6 +3,7 @@
 #include "../GameEditor.h"
 #include "../GameEditorLayout.h"
 #include "../GameEditorTheme.h"
+#include <algorithm>
 #include <filesystem>
 
 void EditorPreferencesPanel::Draw(GameEditor* editor)
@@ -72,6 +73,87 @@ void EditorPreferencesPanel::Draw(GameEditor* editor)
                 }
                 if (is_selected)
                     ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+
+        ImGui::Separator();
+        ImGui::Spacing();
+
+        ImGui::SeparatorText("Grid & Snapping");
+
+        if (ImGui::Checkbox("Show grid  (G)", &prefs.SceneGridEnabled))
+        {
+            bSavePrefs = true;
+        }
+
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SliderFloat("##SceneGridSize", &prefs.SceneGridSize, 1.0f, 256.0f, "Grid size: %.0f px");
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            bSavePrefs = true;
+        }
+        prefs.SceneGridSize = std::clamp(prefs.SceneGridSize, 1.0f, 256.0f);
+
+        if (ImGui::Checkbox("Snap while enabled  (Shift+G)", &prefs.SceneSnapEnabled))
+        {
+            bSavePrefs = true;
+        }
+
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SliderFloat("##SceneSnapStep", &prefs.SceneSnapStep, 1.0f, 256.0f, "2D snap step: %.0f px");
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            bSavePrefs = true;
+        }
+        prefs.SceneSnapStep = std::clamp(prefs.SceneSnapStep, 1.0f, 256.0f);
+
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SliderFloat("##SceneSnap3DStep", &prefs.SceneSnap3DStep, 0.01f, 32.0f, "3D snap step: %.2f");
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            bSavePrefs = true;
+        }
+        prefs.SceneSnap3DStep = std::clamp(prefs.SceneSnap3DStep, 0.01f, 32.0f);
+
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SliderFloat("##SceneAngleSnap", &prefs.SceneAngleSnapDegrees, 1.0f, 90.0f, "Angle snap: %.0f deg");
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            bSavePrefs = true;
+        }
+        prefs.SceneAngleSnapDegrees = std::clamp(prefs.SceneAngleSnapDegrees, 1.0f, 90.0f);
+
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SliderFloat("##SceneScaleSnap", &prefs.SceneScaleSnapStep, 0.01f, 1.0f, "Scale snap: %.2f");
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            bSavePrefs = true;
+        }
+        prefs.SceneScaleSnapStep = std::clamp(prefs.SceneScaleSnapStep, 0.01f, 1.0f);
+
+        ImGui::Separator();
+        ImGui::Spacing();
+
+        ImGui::SeparatorText("Build");
+
+        ImGui::Text("Build Configuration");
+        const char* build_configs[] = { "Debug", "Release", "RelWithDebInfo" };
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::BeginCombo("##BuildConfig", prefs.BuildConfig.c_str()))
+        {
+            for (const char* config : build_configs)
+            {
+                const bool b_selected = (prefs.BuildConfig == config);
+                if (ImGui::Selectable(config, b_selected))
+                {
+                    prefs.BuildConfig = config;
+                    bSavePrefs = true;
+                }
+                if (b_selected)
+                {
+                    ImGui::SetItemDefaultFocus();
+                }
             }
             ImGui::EndCombo();
         }
