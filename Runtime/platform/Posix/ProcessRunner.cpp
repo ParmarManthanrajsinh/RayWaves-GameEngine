@@ -302,12 +302,15 @@ std::thread RunBuildCommand(std::string_view cmd, const std::function<void(std::
     const std::function<void(bool)>& on_complete, const std::shared_ptr<std::atomic<bool>>& cancel)
 {
     std::vector<std::string> argv = { "/bin/sh", "-c", std::string(cmd) };
+    // clang-format off
+    // clang-format 18 and 22 disagree on the lambda brace here.
     return std::thread(
         [argv = std::move(argv), on_output, on_complete, cancel]()
         {
             RunProcessInternal(
                 argv, {}, on_output, [on_complete](bool b_success, int) { on_complete(b_success); }, cancel);
         });
+    // clang-format on
 }
 
 std::thread RunCommandLine(std::string_view command_line, std::string_view working_dir,

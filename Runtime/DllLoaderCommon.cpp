@@ -214,9 +214,13 @@ void CleanupStaleShadowCopies()
                 // Older builds wrote shadows into random subdirectories, so
                 // scan recursively and then remove the empty leftovers.
                 std::vector<std::filesystem::path> directories;
+                // clang-format off
+                // clang-format 18 and 22 disagree on this wrapped for header;
+                // keep the layout stable across the Linux and Windows gates.
                 for (std::filesystem::recursive_directory_iterator it(
                          temp_dir, std::filesystem::directory_options::skip_permission_denied, ec);
                     !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
+                // clang-format on
                 {
                     if (it->is_directory(ec))
                     {

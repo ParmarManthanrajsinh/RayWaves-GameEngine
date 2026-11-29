@@ -6,11 +6,13 @@
 #include "ProcessRunner.h"
 #include "Runtime/DllLoader.h"
 #include "doctest/doctest.h"
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -202,11 +204,26 @@ TEST_CASE("DllLoader: shadow copy load, symbol resolve, unload")
     CHECK(bag.GetFloat("value") == doctest::Approx(42.0f));
     destroy(map);
 
-    // Unload frees handle and deletes the shadow copy
+    // Unload frees handle and deletes the shadow copy. Windows may keep the
+    // file delete-pending for a moment after FreeLibrary, so poll instead of
+    // stat-ing a path that the OS still considers locked.
     std::string shadow = dll.shadow_path;
     UnloadDll(dll);
     CHECK(dll.handle == nullptr);
-    CHECK(!fs::exists(shadow));
+
+    bool b_shadow_gone = false;
+    for (int attempt = 0; attempt < 20; ++attempt)
+    {
+        std::error_code ec;
+        const bool b_exists = fs::exists(shadow, ec);
+        if (!ec && !b_exists)
+        {
+            b_shadow_gone = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    CHECK_MESSAGE(b_shadow_gone, "shadow copy still exists: ", shadow);
 }
 
 TEST_CASE("GameLogicLoader: unload destroys a plain DLL-backed GameMap")
