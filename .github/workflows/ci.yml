@@ -82,7 +82,21 @@ jobs:
         working-directory: build/zig-debug
         run: ./raywaves_smoke.exe --iterations 200
 
-      - name: Agent smoke test
+      - name: Agent smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:TEMP 'agent-smoke.log'
+          & powershell -ExecutionPolicy Bypass -File scripts/agent-smoke.ps1 -Preset zig-debug 2>&1 |
+            Tee-Object -FilePath $log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Get-Content $log | Select-Object -Last 80 | ForEach-Object { Write-Host "::error::$_" }
+            exit $code
+          }
+
+      - name: Agent smoke test (Linux)
+        if: runner.os == 'Linux'
         run: ${{ matrix.smoke }}
 
   # Linux-only ASan/UBSan gate. Windows builds force -fno-sanitize=all in
