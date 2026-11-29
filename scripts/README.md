@@ -11,6 +11,7 @@ targets.
 | Test | `test.ps1` | `test.sh` | Build and run unit/integration/smoke suites |
 | Bench | `bench.ps1` | `bench.sh` | Build and run `raywaves_benchmarks` |
 | Package | `package.ps1` | `package.sh` | Build an engine distribution |
+| CPU baseline (Windows) | `check-cpu-baseline.ps1` | — | Reject AVX-512 in packaged Windows binaries |
 | Agent smoke | `agent-smoke.ps1` | `agent-smoke.sh` | Build + run a template through `rwcli` |
 | Check | `check.ps1` | `check.sh` | Format check + docs check + tests |
 | Sanitize (Linux only) | — | `check-sanitize.sh` | Run the suites under ASan + UBSan |

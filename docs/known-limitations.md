@@ -5,6 +5,8 @@ Current, intentional limits. Update this page when one changes.
 ## Platform
 
 - Windows and Linux are supported. macOS is not maintained.
+- Windows release packages target x86-64-v2 (SSE4.2). AVX-512 is not
+  required; CPUs without SSE4.2 cannot run the packaged editor or runtime.
 - Linux builds target X11/XWayland; native Wayland is not part of the first
   pass. Install the X11/GL/ALSA development packages listed in
   [linux.md](linux.md).
