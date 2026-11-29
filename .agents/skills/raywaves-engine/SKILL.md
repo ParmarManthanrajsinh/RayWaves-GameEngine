@@ -216,10 +216,14 @@ xvfb-run -a ./scripts/test.sh      # headless Linux / CI
 - 3D maps override `b_Uses3DView()` and `GetViewCamera3D()` and return the gameplay camera.
 - Call `ClearEditorEntities()` before rebuilding gameplay objects, then
   `RegisterEditorEntity(...)` with stable storage. Use `m_Position3D` / `m_Size3D` for 3D.
+- 3D entities opt into the rotate gizmo by exposing `m_Rotation3D` (Euler degrees,
+  `MatrixRotateXYZ` order); the Scale gizmo edits `m_Size3D`.
 - The editor clears cached entity pointers before map resets, reloads, and switches.
   Never keep editor entity pointers across frames.
-- Scene objects get a 2D move/scale gizmo. Selected 3D gameplay entities get a world-space
-  translate gizmo.
+- The viewport has Move/Rotate/Scale tools (`W`/`E`/`R`) for 2D scene objects,
+  2D gameplay entities, and 3D gameplay entities. Snapping is active whenever
+  `SceneSnapEnabled` is on (`Shift+G`), using the position/angle/scale steps in
+  `EditorPreferences`.
 - Changing `GameMap`, `EditorEntity`, or another module-facing layout requires bumping
   `RAYWAVES_GAMELOGIC_ABI_VERSION` in `Engine/GameMap.h`.
 

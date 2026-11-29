@@ -15,7 +15,7 @@
 // GetGameLogicAbiVersion() returning this value. The editor/runtime reject
 // DLLs with a different (or missing) version instead of risking heap
 // corruption across the DLL boundary.
-inline constexpr uint32_t RAYWAVES_GAMELOGIC_ABI_VERSION = 9;
+inline constexpr uint32_t RAYWAVES_GAMELOGIC_ABI_VERSION = 10;
 
 // Map-owned copy of one editor-authored scene object. Game code reads these
 // through GameMap::GetSceneObjects(); the engine still draws the sprites.

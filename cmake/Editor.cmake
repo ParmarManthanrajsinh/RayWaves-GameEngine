@@ -6,6 +6,7 @@ set(EDITOR_SRC_CPP
     Editor/EditorAssets.cpp
     Editor/EditorPreferences.cpp
     Editor/GameEditor.cpp
+    Editor/GizmoMath.cpp
     Editor/GameLogicLoader.cpp
     Editor/ThemeService.cpp
     Editor/ExportService.cpp

@@ -138,15 +138,17 @@ TEST_CASE("GameMap: AddEntity 3D overload")
     TestGameMap map;
     Vector3 position{ 1.0f, 2.0f, 3.0f };
     Vector3 size{ 0.5f, 1.0f, 0.5f };
+    Vector3 rotation{ 0.0f, 90.0f, 0.0f };
 
-    t_EditorEntity* entity =
-        map.AddEntity("Camera", &position, &size, { .Origin3D = { 0.0f, 1.0f, 0.0f }, .Type = "Camera" });
+    t_EditorEntity* entity = map.AddEntity(
+        "Camera", &position, &size, { .Origin3D = { 0.0f, 1.0f, 0.0f }, .Type = "Camera", .Rotation3D = &rotation });
     REQUIRE(entity != nullptr);
     CHECK(entity->m_Position == nullptr);
     CHECK(entity->m_Position3D == &position);
     CHECK(entity->m_Size3D == &size);
     CHECK(entity->m_Type == "Camera");
     CHECK(entity->m_Origin3D.y == doctest::Approx(1.0f));
+    CHECK(entity->m_Rotation3D == &rotation);
 }
 
 TEST_CASE("GameMap: editor 3D camera overrides the render camera")

@@ -28,6 +28,7 @@ public:
 
     Vector2 GetPosition() const { return m_Position; }
     Vector2* GetEditorPosition() { return &m_Position; }
+    float* GetEditorRotation() { return &m_Rotation; }
     Vector2 GetVelocity() const { return m_Velocity; }
     bool IsGrounded() const { return m_bIsGrounded; }
     bool IsAttacking() const { return m_bIsAttacking; }
@@ -41,6 +42,7 @@ private:
     Texture2D m_Texture;
     Vector2 m_Position;
     Vector2 m_Velocity;
+    float m_Rotation = 0.0f;
     bool m_bIsGrounded;
     bool m_bFacingRight;
 

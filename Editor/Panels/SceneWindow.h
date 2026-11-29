@@ -21,7 +21,21 @@ private:
         AxisX,
         AxisY,
         AxisZ,
-        Scale
+        Scale,
+        ScaleX,
+        ScaleY,
+        ScaleZ,
+        Rotate,
+        RotateX,
+        RotateY,
+        RotateZ
+    };
+
+    enum class ETransformTool
+    {
+        Move = 0,
+        Rotate = 1,
+        Scale = 2
     };
 
     static void DrawToolbarBackground();
@@ -38,7 +52,10 @@ private:
         Vector2 m_Position{ 0.0f, 0.0f };
         Vector3 m_Position3D{ 0.0f, 0.0f, 0.0f };
         Vector2 m_Scale{ 1.0f, 1.0f };
+        Vector2 m_Size{ 1.0f, 1.0f };
+        Vector3 m_Size3D{ 1.0f, 1.0f, 1.0f };
         float m_Rotation = 0.0f;
+        Vector3 m_Rotation3D{ 0.0f, 0.0f, 0.0f };
     };
 
     bool m_bDragging = false;
@@ -52,17 +69,23 @@ private:
     bool m_bGizmoGroupDrag = false;
 
     EGizmoMode m_GizmoMode = EGizmoMode::None;
+    int m_GizmoHandle = -1;
     uint64_t m_GizmoObjectId = 0;
     bool m_bGizmoEntity = false;
     Vector2 m_GizmoStartPosition{};
     Vector2 m_GizmoStartWorldMouse{};
     Vector2 m_GizmoStartScale{ 1.0f, 1.0f };
+    Vector2 m_GizmoStartSize{ 32.0f, 32.0f };
     Vector2 m_GizmoStartCenter{};
     Vector2 m_GizmoBaseSize{ 32.0f, 32.0f };
-    float m_GizmoStartDistance = 0.0f;
+    float m_GizmoStartRotation = 0.0f;
+    float m_GizmoStartAngle = 0.0f;
     bool m_bGizmo3D = false;
     Vector3 m_GizmoStartPosition3D{};
+    Vector3 m_GizmoStartSize3D{ 1.0f, 1.0f, 1.0f };
+    Vector3 m_GizmoStartRotation3D{};
     Vector3 m_GizmoStartWorldMouse3D{};
+    Vector3 m_GizmoStartCenter3D{};
     Vector2 m_GizmoStartScreenMouse3D{};
     float m_GizmoWorldPerPixel3D = 0.01f;
 };

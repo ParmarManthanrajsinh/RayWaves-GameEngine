@@ -9,7 +9,9 @@ Key files:
   - `FileSystemPanel` — Levels / Assets / Code browser.
   - `SceneHierarchyPanel` — scene tree, selection, map switcher.
   - `InspectorPanel` — selected object properties.
-  - `SceneWindow` — viewport, entity picking/dragging, MMB pan, wheel zoom, `F` frame.
+  - `SceneWindow` — viewport, entity picking, Move/Rotate/Scale tools (`W`/`E`/`R`),
+    snapping (`Shift+G`), MMB pan, wheel zoom, `F` frame.
+- `GizmoMath` — pure snapping, rotation, anchored scaling, and oriented-box picking math.
 - `EditorAssets` — flat asset listing, import, and relative-path helpers.
 - `ExportService` — game export pipeline (UI-free, testable).
 - `GameLogicLoader` — module shadow loading, ABI checks, hot reload.

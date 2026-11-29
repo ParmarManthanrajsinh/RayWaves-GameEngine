@@ -49,6 +49,9 @@ struct t_EditorEntity
     Vector3* m_Position3D = nullptr;
     Vector3* m_Size3D = nullptr;
     Vector3 m_Origin3D{ 0.0f, 0.0f, 0.0f };
+    // Optional Euler rotation in degrees (raylib MatrixRotateXYZ order),
+    // applied around the selection box center. Null hides the 3D rotate gizmo.
+    Vector3* m_Rotation3D = nullptr;
 };
 
 // Optional fields for GameMap::AddEntity. Every member is defaulted, so the
@@ -60,6 +63,7 @@ struct t_EntityOptions
     Vector3 Origin3D{ 0.0f, 0.0f, 0.0f };
     std::string_view Type{};
     float* Rotation = nullptr;
+    Vector3* Rotation3D = nullptr;
     bool* Visible = nullptr;
     uint64_t Id = 0;
 };

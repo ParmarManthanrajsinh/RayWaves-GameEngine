@@ -38,8 +38,15 @@ foreach(TEMPLATE Simple2D Platformer2D Empty2D)
     add_dependencies(${TEMPLATE}TemplateCheck stage_raylib)
 endforeach()
 
-# 3D template has no Game.cpp; RootManager.cpp owns the RW_GAME export.
-add_library(ThirdPerson3DTemplateCheck OBJECT templates/ThirdPerson3D/GameLogic/RootManager.cpp)
+# 3D template has no Game.cpp; compile every gameplay source so the template
+# cannot rot behind the RootManager include.
+add_library(ThirdPerson3DTemplateCheck OBJECT
+    templates/ThirdPerson3D/GameLogic/Player.cpp
+    templates/ThirdPerson3D/GameLogic/RootManager.cpp
+    templates/ThirdPerson3D/GameLogic/SceneTarget.cpp
+    templates/ThirdPerson3D/GameLogic/ThirdPersonCamera.cpp
+    templates/ThirdPerson3D/GameLogic/ThirdPersonMap.cpp
+)
 target_include_directories(ThirdPerson3DTemplateCheck PRIVATE
     ${CMAKE_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/Engine

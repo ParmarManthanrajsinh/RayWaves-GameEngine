@@ -436,6 +436,10 @@ FEntityTransform ReadTransform(const FEntityTransformEntry& entry)
     {
         transform.m_Rotation = *entry.m_Rotation;
     }
+    if (entry.m_Rotation3D != nullptr)
+    {
+        transform.m_Rotation3D = *entry.m_Rotation3D;
+    }
     if (entry.m_Visible != nullptr)
     {
         transform.m_bVisible = *entry.m_Visible;
@@ -483,6 +487,10 @@ void EntityTransformCommand::ApplyValues(bool b_After)
         if (entry.m_Rotation != nullptr)
         {
             *entry.m_Rotation = value.m_Rotation;
+        }
+        if (entry.m_Rotation3D != nullptr)
+        {
+            *entry.m_Rotation3D = value.m_Rotation3D;
         }
         if (entry.m_Visible != nullptr)
         {

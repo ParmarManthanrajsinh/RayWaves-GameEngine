@@ -95,18 +95,26 @@ void EditorPreferencesPanel::Draw(GameEditor* editor)
         }
         prefs.SceneGridSize = std::clamp(prefs.SceneGridSize, 1.0f, 256.0f);
 
-        if (ImGui::Checkbox("Snap with Ctrl  (Shift+G)", &prefs.SceneSnapEnabled))
+        if (ImGui::Checkbox("Snap while enabled  (Shift+G)", &prefs.SceneSnapEnabled))
         {
             bSavePrefs = true;
         }
 
         ImGui::SetNextItemWidth(-1.0f);
-        ImGui::SliderFloat("##SceneSnapStep", &prefs.SceneSnapStep, 1.0f, 256.0f, "Snap step: %.0f");
+        ImGui::SliderFloat("##SceneSnapStep", &prefs.SceneSnapStep, 1.0f, 256.0f, "2D snap step: %.0f px");
         if (ImGui::IsItemDeactivatedAfterEdit())
         {
             bSavePrefs = true;
         }
         prefs.SceneSnapStep = std::clamp(prefs.SceneSnapStep, 1.0f, 256.0f);
+
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SliderFloat("##SceneSnap3DStep", &prefs.SceneSnap3DStep, 0.01f, 32.0f, "3D snap step: %.2f");
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            bSavePrefs = true;
+        }
+        prefs.SceneSnap3DStep = std::clamp(prefs.SceneSnap3DStep, 0.01f, 32.0f);
 
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::SliderFloat("##SceneAngleSnap", &prefs.SceneAngleSnapDegrees, 1.0f, 90.0f, "Angle snap: %.0f deg");
@@ -115,6 +123,14 @@ void EditorPreferencesPanel::Draw(GameEditor* editor)
             bSavePrefs = true;
         }
         prefs.SceneAngleSnapDegrees = std::clamp(prefs.SceneAngleSnapDegrees, 1.0f, 90.0f);
+
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SliderFloat("##SceneScaleSnap", &prefs.SceneScaleSnapStep, 0.01f, 1.0f, "Scale snap: %.2f");
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            bSavePrefs = true;
+        }
+        prefs.SceneScaleSnapStep = std::clamp(prefs.SceneScaleSnapStep, 0.01f, 1.0f);
 
         ImGui::Separator();
         ImGui::Spacing();

@@ -1274,6 +1274,7 @@ void GameEditor::RefreshEditorEntities()
         ref.m_Position3D = entity.m_Position3D;
         ref.m_Size3D = entity.m_Size3D;
         ref.m_Origin3D = entity.m_Origin3D;
+        ref.m_Rotation3D = entity.m_Rotation3D;
         ref.m_Properties = entity.m_Properties;
         ref.m_PropertyCount = entity.m_PropertyCount;
         m_EditorEntities.push_back(std::move(ref));

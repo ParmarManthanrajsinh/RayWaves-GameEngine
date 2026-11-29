@@ -14,6 +14,9 @@ struct FFakeEntity
     Vector2 m_Position{ 0.0f, 0.0f };
     Vector2 m_Size{ 16.0f, 16.0f };
     float m_Rotation = 0.0f;
+    Vector3 m_Position3D{ 0.0f, 0.0f, 0.0f };
+    Vector3 m_Size3D{ 1.0f, 1.0f, 1.0f };
+    Vector3 m_Rotation3D{ 0.0f, 0.0f, 0.0f };
     bool m_bVisible = true;
 };
 
@@ -276,7 +279,9 @@ TEST_CASE("SceneCommands: visibility command applies to a set and reverts each v
     Scene scene;
     const uint32_t first_id = scene.AddObject("First").m_Id;
     const uint32_t second_id = scene.AddObject("Second").m_Id;
-    scene.FindObject(second_id)->m_bVisible = false;
+    t_SceneObject* second = scene.FindObject(second_id);
+    REQUIRE(second != nullptr);
+    second->m_bVisible = false;
 
     CommandStack stack;
     stack.Push(std::make_unique<SceneCommands::SceneObjectsVisibleCommand>(
@@ -326,6 +331,36 @@ TEST_CASE("SceneCommands: entity transform command writes only its pointers and 
 
     REQUIRE(stack.Redo());
     CHECK(entity.m_Position.x == doctest::Approx(50.0f));
+}
+
+TEST_CASE("SceneCommands: entity transform command covers 3D rotation")
+{
+    FFakeEntity entity;
+    entity.m_Position3D = { 1.0f, 2.0f, 3.0f };
+    entity.m_Size3D = { 2.0f, 4.0f, 6.0f };
+    entity.m_Rotation3D = { 10.0f, 20.0f, 30.0f };
+
+    SceneCommands::FEntityTransformEntry entry;
+    entry.m_Position3D = &entity.m_Position3D;
+    entry.m_Size3D = &entity.m_Size3D;
+    entry.m_Rotation3D = &entity.m_Rotation3D;
+    entry.m_Before = SceneCommands::ReadTransform(entry);
+    entry.m_After = entry.m_Before;
+    entry.m_After.m_Position3D = { 4.0f, 5.0f, 6.0f };
+    entry.m_After.m_Size3D = { 3.0f, 5.0f, 7.0f };
+    entry.m_After.m_Rotation3D = { 45.0f, 90.0f, 135.0f };
+
+    CommandStack stack;
+    stack.Push(std::make_unique<SceneCommands::EntityTransformCommand>(std::vector{ entry }, "Transform Entity"));
+
+    CHECK(entity.m_Position3D.x == doctest::Approx(4.0f));
+    CHECK(entity.m_Size3D.z == doctest::Approx(7.0f));
+    CHECK(entity.m_Rotation3D.y == doctest::Approx(90.0f));
+
+    REQUIRE(stack.Undo());
+    CHECK(entity.m_Position3D.x == doctest::Approx(1.0f));
+    CHECK(entity.m_Size3D.z == doctest::Approx(6.0f));
+    CHECK(entity.m_Rotation3D.y == doctest::Approx(20.0f));
 }
 
 TEST_CASE("SceneCommands: entity property command covers every property type")

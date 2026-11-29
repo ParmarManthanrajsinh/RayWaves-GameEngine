@@ -147,11 +147,41 @@ bool EditorPreferences::m_bLoadFromFile()
             {
             }
         }
+        else if (key == "SceneSnap3DStep")
+        {
+            try
+            {
+                m_Preferences.SceneSnap3DStep = std::clamp(std::stof(value), 0.01f, 32.0f);
+            }
+            catch (...)
+            {
+            }
+        }
         else if (key == "SceneAngleSnapDegrees")
         {
             try
             {
                 m_Preferences.SceneAngleSnapDegrees = std::clamp(std::stof(value), 1.0f, 90.0f);
+            }
+            catch (...)
+            {
+            }
+        }
+        else if (key == "SceneScaleSnapStep")
+        {
+            try
+            {
+                m_Preferences.SceneScaleSnapStep = std::clamp(std::stof(value), 0.01f, 1.0f);
+            }
+            catch (...)
+            {
+            }
+        }
+        else if (key == "SceneTransformTool")
+        {
+            try
+            {
+                m_Preferences.SceneTransformTool = std::clamp(std::stoi(value), 0, 2);
             }
             catch (...)
             {
@@ -187,7 +217,10 @@ bool EditorPreferences::m_bSaveToFile() const
     contents << "SceneGridSize=" << std::clamp(m_Preferences.SceneGridSize, 1.0f, 256.0f) << "\n";
     contents << "SceneSnapEnabled=" << (m_Preferences.SceneSnapEnabled ? 1 : 0) << "\n";
     contents << "SceneSnapStep=" << std::clamp(m_Preferences.SceneSnapStep, 1.0f, 256.0f) << "\n";
+    contents << "SceneSnap3DStep=" << std::clamp(m_Preferences.SceneSnap3DStep, 0.01f, 32.0f) << "\n";
     contents << "SceneAngleSnapDegrees=" << std::clamp(m_Preferences.SceneAngleSnapDegrees, 1.0f, 90.0f) << "\n";
+    contents << "SceneScaleSnapStep=" << std::clamp(m_Preferences.SceneScaleSnapStep, 0.01f, 1.0f) << "\n";
+    contents << "SceneTransformTool=" << std::clamp(m_Preferences.SceneTransformTool, 0, 2) << "\n";
 
     // Replace rather than truncate so a crash mid-write cannot leave a
     // half-written preferences file behind.

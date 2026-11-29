@@ -139,6 +139,7 @@ enum class EEntityField
     Size2D,
     Size3D,
     Rotation,
+    Rotation3D,
     Visible
 };
 
@@ -156,6 +157,8 @@ bool b_EntityHasField(const GameEditor::FEditorEntityRef& entity, EEntityField f
             return entity.m_Size3D != nullptr;
         case EEntityField::Rotation:
             return entity.m_Rotation != nullptr;
+        case EEntityField::Rotation3D:
+            return entity.m_Rotation3D != nullptr;
         case EEntityField::Visible:
             return entity.m_Visible != nullptr;
     }
@@ -182,6 +185,9 @@ SceneCommands::FEntityTransformEntry MakeEntityEntry(GameEditor::FEditorEntityRe
         case EEntityField::Rotation:
             entry.m_Rotation = entity.m_Rotation;
             break;
+        case EEntityField::Rotation3D:
+            entry.m_Rotation3D = entity.m_Rotation3D;
+            break;
         case EEntityField::Visible:
             entry.m_Visible = entity.m_Visible;
             break;
@@ -199,6 +205,7 @@ SceneCommands::FEntityTransformEntry MakeFullEntityEntry(GameEditor::FEditorEnti
     entry.m_Size = entity.m_Size;
     entry.m_Size3D = entity.m_Size3D;
     entry.m_Rotation = entity.m_Rotation;
+    entry.m_Rotation3D = entity.m_Rotation3D;
     entry.m_Visible = entity.m_Visible;
     return entry;
 }
@@ -238,6 +245,12 @@ void WriteEntityField(
                 *entity.m_Rotation = value.m_Rotation;
             }
             break;
+        case EEntityField::Rotation3D:
+            if (entity.m_Rotation3D != nullptr)
+            {
+                *entity.m_Rotation3D = value.m_Rotation3D;
+            }
+            break;
         case EEntityField::Visible:
             if (entity.m_Visible != nullptr)
             {
@@ -264,6 +277,9 @@ bool b_EntityTransformEqual(
                 left.m_Size3D.z == right.m_Size3D.z;
         case EEntityField::Rotation:
             return left.m_Rotation == right.m_Rotation;
+        case EEntityField::Rotation3D:
+            return left.m_Rotation3D.x == right.m_Rotation3D.x && left.m_Rotation3D.y == right.m_Rotation3D.y &&
+                left.m_Rotation3D.z == right.m_Rotation3D.z;
         case EEntityField::Visible:
             return left.m_bVisible == right.m_bVisible;
     }
@@ -323,6 +339,13 @@ bool b_AnyEntityTransformChanged(const std::vector<SceneCommands::FEntityTransfo
         {
             return true;
         }
+        if (entry.m_Rotation3D != nullptr &&
+            (entry.m_Before.m_Rotation3D.x != after.m_Rotation3D.x ||
+                entry.m_Before.m_Rotation3D.y != after.m_Rotation3D.y ||
+                entry.m_Before.m_Rotation3D.z != after.m_Rotation3D.z))
+        {
+            return true;
+        }
     }
     return false;
 }
@@ -355,10 +378,22 @@ void EditEntityField(GameEditor* editor, GameEditor::FEditorEntityRef& entity, I
     {
         FloatRow(label, id, entity.m_Rotation, format, &row);
     }
-    else if (field == EEntityField::Position3D || field == EEntityField::Size3D)
+    else if (field == EEntityField::Position3D || field == EEntityField::Size3D || field == EEntityField::Rotation3D)
     {
-        Vector3Row(label, id, &(field == EEntityField::Position3D ? entity.m_Position3D->x : entity.m_Size3D->x),
-            format, &row);
+        float* data = nullptr;
+        if (field == EEntityField::Position3D)
+        {
+            data = &entity.m_Position3D->x;
+        }
+        else if (field == EEntityField::Size3D)
+        {
+            data = &entity.m_Size3D->x;
+        }
+        else
+        {
+            data = &entity.m_Rotation3D->x;
+        }
+        Vector3Row(label, id, data, format, &row);
     }
     else
     {
@@ -380,7 +415,7 @@ void EditEntityField(GameEditor* editor, GameEditor::FEditorEntityRef& entity, I
         {
             const char* command_name = (field == EEntityField::Size2D || field == EEntityField::Size3D)
                 ? "Edit Size"
-                : (field == EEntityField::Rotation
+                : ((field == EEntityField::Rotation || field == EEntityField::Rotation3D)
                           ? "Edit Rotation"
                           : (field == EEntityField::Visible ? "Change Visibility" : "Move Entity"));
             PushCommand<SceneCommands::EntityTransformCommand>(editor, std::vector{ entry }, command_name);
@@ -811,6 +846,13 @@ void DrawEntityInspector(GameEditor* editor, InspectorPanel& panel, GameEditor::
             editor, entity, edit, EEntityField::Rotation, "Rotation", "##entity_rotation", "%.1f deg", false);
     }
 
+    if (entity.m_Rotation3D != nullptr)
+    {
+        const char* label = (entity.m_Rotation != nullptr) ? "Rotation 3D" : "Rotation";
+        EditEntityField(
+            editor, entity, edit, EEntityField::Rotation3D, label, "##entity_rotation3d", "%.1f deg", false);
+    }
+
     if (entity.m_Visible != nullptr)
     {
         EditEntityField(editor, entity, edit, EEntityField::Visible, "Visible", "##entity_visible", "%.1f", true);
@@ -851,6 +893,10 @@ void DrawEntityInspector(GameEditor* editor, InspectorPanel& panel, GameEditor::
     if (entity.m_Rotation != nullptr)
     {
         add_exposed("rotation");
+    }
+    if (entity.m_Rotation3D != nullptr)
+    {
+        add_exposed("rotation3d");
     }
     if (entity.m_Visible != nullptr)
     {
@@ -1110,6 +1156,8 @@ void DrawEntityBatchInspector(GameEditor* editor, InspectorPanel& panel, const s
             editor, ids, [](const GameEditor::FEditorEntityRef& entity) { return entity.m_Size3D != nullptr; });
     const bool b_all_rotation = b_AllEntitiesHave(
         editor, ids, [](const GameEditor::FEditorEntityRef& entity) { return entity.m_Rotation != nullptr; });
+    const bool b_all_rotation3d = b_AllEntitiesHave(
+        editor, ids, [](const GameEditor::FEditorEntityRef& entity) { return entity.m_Rotation3D != nullptr; });
     const bool b_all_visible = b_AllEntitiesHave(
         editor, ids, [](const GameEditor::FEditorEntityRef& entity) { return entity.m_Visible != nullptr; });
 
@@ -1324,6 +1372,40 @@ void DrawEntityBatchInspector(GameEditor* editor, InspectorPanel& panel, const s
             commit_field(EEntityField::Rotation, "Rotate Entities");
         }
         else if (edit.m_bEditing && edit.m_Field == static_cast<int>(EEntityField::Rotation) && row.m_bDeactivated)
+        {
+            edit.m_bEditing = false;
+        }
+    }
+
+    if (b_all_rotation3d)
+    {
+        Vector3 value{};
+        for (GameEditor::FEditorEntityRef& entity : editor->GetEditorEntities())
+        {
+            if (entity.m_Id == ids.back() && entity.m_Rotation3D != nullptr)
+            {
+                value = *entity.m_Rotation3D;
+                break;
+            }
+        }
+        FRowState row;
+        if (Vector3Row("Rotation", "batch_entity_rotation3d", &value.x, "%.1f deg", &row))
+        {
+            SceneCommands::FEntityTransform transform;
+            transform.m_Rotation3D = value;
+            apply_field(EEntityField::Rotation3D, transform);
+        }
+        if (row.m_bActivated)
+        {
+            edit.m_bEditing = true;
+            edit.m_Field = static_cast<int>(EEntityField::Rotation3D);
+        }
+        if (edit.m_bEditing && edit.m_Field == static_cast<int>(EEntityField::Rotation3D) &&
+            row.m_bDeactivatedAfterEdit)
+        {
+            commit_field(EEntityField::Rotation3D, "Rotate Entities");
+        }
+        else if (edit.m_bEditing && edit.m_Field == static_cast<int>(EEntityField::Rotation3D) && row.m_bDeactivated)
         {
             edit.m_bEditing = false;
         }

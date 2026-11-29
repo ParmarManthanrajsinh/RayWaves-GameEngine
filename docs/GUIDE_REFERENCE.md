@@ -86,12 +86,17 @@ The editor renders the result into the scene texture, depth buffer included.
 
 3D maps override `GameMap::b_Uses3DView()` and `GameMap::GetViewCamera3D()`,
 then register their player as an editor entity with `AddEntity`. Selecting that
-entry in the Scene panel draws a world-space translate gizmo in the viewport.
-Hold right mouse to look and fly with `WASD`/`Q`/`E` (`Shift` faster), middle-drag
-to pan, wheel to dolly, and `F` to frame the selection. Clicking the viewport
-ray-picks the nearest entity.
-2D gameplay entities use a screen-space move gizmo; scene props additionally
-get scale handles.
+entry in the Scene panel draws world-space Move/Rotate/Scale gizmos in the
+viewport. Hold right mouse to look and fly with `WASD`/`Q`/`E` (`Shift` faster),
+middle-drag to pan, wheel to dolly, and `F` to frame the selection. Clicking the
+viewport ray-picks the nearest oriented entity box.
+2D gameplay entities and scene props use the same three screen-space tools.
+Choose Move, Rotate, or Scale from the toolbar, or press `W`/`E`/`R` from any
+panel. Scene objects always expose rotation and scale. Gameplay entities need
+`.Rotation` (2D) or `.Rotation3D` (3D) in their registration; otherwise the
+Rotate tool draws a disabled ring that explains what is missing.
+`Shift+G` toggles snapping; while enabled, drags snap to the 2D/3D step, angle,
+and scale values configured in Editor Preferences.
 
 The 3D template includes `SceneTarget`, a 2x supersampling target (SSAA).
 Raylib render textures cannot request MSAA, so the scene renders at twice the

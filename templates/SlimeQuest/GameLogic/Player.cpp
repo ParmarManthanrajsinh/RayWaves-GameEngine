@@ -67,6 +67,7 @@ void Player::Reset(Vector2 StartPosition)
 {
     m_Position = StartPosition;
     m_Velocity = { 0, 0 };
+    m_Rotation = 0.0f;
     m_bIsGrounded = false;
     m_bFacingRight = true;
     m_bIsAttacking = false;
@@ -80,6 +81,7 @@ void Player::SaveState(StateBag& out) const
     out.SetVector2("player_velocity", m_Velocity);
     out.SetBool("player_grounded", m_bIsGrounded);
     out.SetBool("player_facing_right", m_bFacingRight);
+    out.SetFloat("player_rotation", m_Rotation);
 }
 
 void Player::LoadState(const StateBag& in)
@@ -88,6 +90,7 @@ void Player::LoadState(const StateBag& in)
     m_Velocity = in.GetVector2("player_velocity", m_Velocity);
     m_bIsGrounded = in.GetBool("player_grounded", m_bIsGrounded);
     m_bFacingRight = in.GetBool("player_facing_right", m_bFacingRight);
+    m_Rotation = in.GetFloat("player_rotation", m_Rotation);
 }
 
 void Player::HandleInput(float DeltaTime)
@@ -246,7 +249,8 @@ void Player::Draw()
             Source.width *= -1;
         }
 
-        DrawTexturePro(m_Texture, Source, { m_Position.x - 16, m_Position.y - 16 + 32, 64, 64 }, { 0, 0 }, 0, WHITE);
+        DrawTexturePro(
+            m_Texture, Source, { m_Position.x + 16, m_Position.y + 48, 64, 64 }, { 32, 32 }, m_Rotation, WHITE);
         return;
     }
 
@@ -274,7 +278,7 @@ void Player::Draw()
         Source.width *= -1;
     }
 
-    DrawTexturePro(m_Texture, Source, { m_Position.x - 16, m_Position.y - 16 + 32, 64, 64 }, { 0, 0 }, 0, WHITE);
+    DrawTexturePro(m_Texture, Source, { m_Position.x + 16, m_Position.y + 48, 64, 64 }, { 32, 32 }, m_Rotation, WHITE);
 }
 
 Rectangle Player::GetAttackHitbox() const

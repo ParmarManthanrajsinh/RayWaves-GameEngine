@@ -128,6 +128,7 @@ t_EditorEntity* GameMap::AddEntity(
     entity.m_Size3D = size;
     entity.m_Origin3D = options.Origin3D;
     entity.m_Rotation = options.Rotation;
+    entity.m_Rotation3D = options.Rotation3D;
     entity.m_Visible = options.Visible;
     return RegisterEditorEntity(std::move(entity));
 }

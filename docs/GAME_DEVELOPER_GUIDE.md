@@ -209,17 +209,24 @@ AddEntity("Player", &m_Position, &m_Size, { .Origin = { -32.0f, -32.0f }, .Type 
 ```
 
 Use `t_EditorEntity` directly when you need 3D positions
-(`m_Position3D` / `m_Size3D`):
+(`m_Position3D` / `m_Size3D`). `m_Rotation3D` is optional Euler degrees; when it
+is set, the editor enables the 3D rotate gizmo and the Inspector rotation row:
 
 ```cpp
 t_EditorEntity entity;
-entity.m_Name = "Player";
-entity.m_Type = "Player";
-entity.m_Position = &m_Position;
-entity.m_Size = &m_Size;
-entity.m_Rotation = &m_Rotation;
+entity.m_Name = "Prop";
+entity.m_Type = "Prop";
+entity.m_Position3D = &m_Position3D;
+entity.m_Size3D = &m_Size3D;
+entity.m_Rotation3D = &m_Rotation3D;
 entity.m_Visible = &m_Visible;
 RegisterEditorEntity(entity);
+```
+
+The 3D overload of `AddEntity` accepts the same field as an option:
+
+```cpp
+AddEntity("Prop", &m_Position3D, &m_Size3D, { .Rotation3D = &m_Rotation3D, .Type = "Prop" });
 ```
 
 Keep `m_Size` (or `m_Size3D`) pointing at storage that outlives registration:
@@ -276,8 +283,16 @@ Viewport controls while stopped:
   camera is derived from the gameplay camera and owned by the editor, so the game
   camera never changes while editing.
 - `F`: frame the selected entity or scene object.
-- Click a gameplay object to select it, then drag it or use its move gizmo.
-  Hold `Ctrl` to snap.
+- `W` / `E` / `R` (or the viewport toolbar) switch between Move, Rotate, and
+  Scale tools; the shortcuts work even while the Scene hierarchy or Inspector
+  has focus. Scene objects always support all three. Gameplay entities show a
+  rotation ring only when the game exposes `.Rotation` (2D) or `.Rotation3D`
+  (3D); the bundled SlimeQuest and ThirdPerson3D templates do.
+- Click a gameplay object to select it. In Move mode you can drag it directly or
+  use the axis gizmo; Rotate mode shows a rotation ring and Scale mode shows
+  corner/edge or axis handles.
+- `Shift+G` toggles snapping. While enabled, position, angle, and scale drags
+  snap to the steps under Editor Preferences.
 - Play saves the editor camera; pause/stop restores it.
 
 3D maps render through the editor camera automatically when stopped. The only

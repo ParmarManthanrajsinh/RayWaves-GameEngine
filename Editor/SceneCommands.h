@@ -202,6 +202,7 @@ struct FEntityTransform
     Vector2 m_Size{ 0.0f, 0.0f };
     Vector3 m_Size3D{ 0.0f, 0.0f, 0.0f };
     float m_Rotation = 0.0f;
+    Vector3 m_Rotation3D{ 0.0f, 0.0f, 0.0f };
     bool m_bVisible = true;
 };
 
@@ -212,6 +213,7 @@ struct FEntityTransformEntry
     Vector2* m_Size = nullptr;
     Vector3* m_Size3D = nullptr;
     float* m_Rotation = nullptr;
+    Vector3* m_Rotation3D = nullptr;
     bool* m_Visible = nullptr;
     FEntityTransform m_Before{};
     FEntityTransform m_After{};

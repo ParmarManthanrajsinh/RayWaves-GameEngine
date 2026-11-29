@@ -19,7 +19,11 @@ struct t_EditorPreferences
     float SceneGridSize = 32.0f;
     bool SceneSnapEnabled = true;
     float SceneSnapStep = 1.0f;
+    float SceneSnap3DStep = 0.5f;
     float SceneAngleSnapDegrees = 15.0f;
+    float SceneScaleSnapStep = 0.1f;
+    // 0 = Move, 1 = Rotate, 2 = Scale. Clamped on load.
+    int SceneTransformTool = 0;
 };
 
 class EditorPreferences

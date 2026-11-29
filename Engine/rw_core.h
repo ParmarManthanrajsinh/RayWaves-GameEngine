@@ -267,9 +267,13 @@ inline void DrawSprite(const Texture2D& texture, const Entity& entity, Color tin
     }
 
     const Rectangle source{ 0.0f, 0.0f, static_cast<float>(texture.width), static_cast<float>(texture.height) };
-    const Rectangle destination{ entity.position.x + entity.origin.x, entity.position.y + entity.origin.y,
-        entity.size.x, entity.size.y };
-    DrawTexturePro(texture, source, destination, { 0.0f, 0.0f }, entity.rotation, tint);
+    // DrawTexturePro subtracts the origin from the destination, so a centered
+    // pivot must also shift dest by half the size. This keeps the sprite's
+    // top-left fixed while rotating around the same point the editor uses.
+    const Vector2 half{ entity.size.x * 0.5f, entity.size.y * 0.5f };
+    const Rectangle destination{ entity.position.x + entity.origin.x + half.x,
+        entity.position.y + entity.origin.y + half.y, entity.size.x, entity.size.y };
+    DrawTexturePro(texture, source, destination, half, entity.rotation, tint);
 }
 
 inline void DrawSprite(const Texture& texture, const Entity& entity, Color tint = WHITE)

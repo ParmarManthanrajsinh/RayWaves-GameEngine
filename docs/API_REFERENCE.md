@@ -454,11 +454,21 @@ initializer:
 AddEntity("Player", &m_Position, &m_Size, { .Origin = { -32.0f, -32.0f }, .Type = "Player" });
 ```
 
+3D entities can also expose Euler rotation for the viewport rotate gizmo:
+
+```cpp
+Vector3 m_Position3D{}, m_Size3D{ 1.0f, 1.0f, 1.0f }, m_Rotation3D{};
+AddEntity("Prop", &m_Position3D, &m_Size3D, { .Rotation3D = &m_Rotation3D, .Type = "Prop" });
+```
+
+`m_Rotation3D` is in degrees and uses raylib's `MatrixRotateXYZ` order. `m_Size3D`
+is edited by the 3D Scale gizmo. Both must point at stable storage.
+
 | Method | Description |
 |---|---|
 | `AddEntity(name, position, size, options)` | One-line registration for 2D or 3D (`Vector3*`) positions. |
 | `RegisterEditorEntity(name, position, size, id)` | Legacy short form. |
-| `RegisterEditorEntity(t_EditorEntity)` | Full descriptor, including `m_Position3D`. |
+| `RegisterEditorEntity(t_EditorEntity)` | Full descriptor, including `m_Position3D` and `m_Rotation3D`. |
 | `UnregisterEditorEntity(id)` | Removes one entity. |
 | `ClearEditorEntities()` | Clears the registry; the engine does this before every `Initialize()`. |
 | `GetEditorEntities()` | Returns the current registry (`std::list<t_EditorEntity>`); entity pointers remain stable. |
