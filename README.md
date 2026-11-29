@@ -17,7 +17,8 @@ changes via opt-in `SaveState` / `LoadState`.
   (plus rcedit for icon embedding). Linux uses system GCC/G++ and can fetch
   CMake/Ninja.
 - ImGui editor with scene view, file browser, inspector, export panel, and profiler overlay.
-- Edit live gameplay entity positions from the editor with one registration line per entity.
+- Edit live gameplay entity transforms from the editor with one registration line per entity.
+- Viewport Move/Rotate/Scale tools (`W`/`E`/`R`) with angle, position, and scale snapping (`Shift+G`).
 - Viewport navigation while stopped: middle-mouse pan, wheel zoom at cursor, `F` frame.
 - Sprite prop layer authored in the editor and saved per map in `Assets/<MapId>.scene`.
 - Simple map system built on `GameMap` and `MapManager`.
