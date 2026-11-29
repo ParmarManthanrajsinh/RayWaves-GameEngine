@@ -56,8 +56,15 @@ jobs:
         run: |
           $logs = Get-ChildItem build -Recurse -Filter LastTest.log -ErrorAction SilentlyContinue
           foreach ($log in $logs) {
-            Select-String -Path $log.FullName -Pattern 'TEST CASE:|ERROR:|assertions:' | ForEach-Object {
-              Write-Host "::error::$($_.Line.Trim())"
+            $lines = Get-Content $log.FullName
+            for ($i = 0; $i -lt $lines.Count; $i++) {
+              if ($lines[$i] -match 'TEST CASE:') {
+                $end = [Math]::Min($i + 40, $lines.Count)
+                for ($j = $i; $j -lt $end; $j++) {
+                  Write-Host "::error::$($lines[$j])"
+                }
+                $i = $end - 1
+              }
             }
           }
 
