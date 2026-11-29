@@ -50,6 +50,17 @@ jobs:
       - name: Check (format + docs + tests)
         run: ${{ matrix.check }}
 
+      - name: Report failing tests
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $logs = Get-ChildItem build -Recurse -Filter LastTest.log -ErrorAction SilentlyContinue
+          foreach ($log in $logs) {
+            Select-String -Path $log.FullName -Pattern 'TEST CASE:|ERROR:|assertions:' | ForEach-Object {
+              Write-Host "::error::$($_.Line.Trim())"
+            }
+          }
+
       - name: 200-cycle hot reload
         if: runner.os == 'Linux'
         working-directory: build/zig-debug
