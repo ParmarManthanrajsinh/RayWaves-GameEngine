@@ -87,7 +87,7 @@ jobs:
         shell: pwsh
         run: |
           $log = Join-Path $env:TEMP 'agent-smoke.log'
-          & powershell -ExecutionPolicy Bypass -File scripts/agent-smoke.ps1 -Preset zig-debug 2>&1 |
+          & powershell -ExecutionPolicy Bypass -File scripts/agent-smoke.ps1 -Preset zig-debug -SkipRun 2>&1 |
             Tee-Object -FilePath $log
           $code = $LASTEXITCODE
           if ($code -ne 0) {

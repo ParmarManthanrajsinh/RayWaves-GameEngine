@@ -1,6 +1,7 @@
 param(
     [string]$Preset = "zig-debug",
-    [switch]$Keep
+    [switch]$Keep,
+    [switch]$SkipRun
 )
 
 $ErrorActionPreference = "Stop"
@@ -61,20 +62,25 @@ try {
         throw "build failed: $($buildJson.rawTail)"
     }
 
-    Write-Host "run (via wrapper)" -ForegroundColor Cyan
-    $run = Invoke-Wrapper @("run", $Temp, "--frames", "60", "--screenshot", "shot.png", "--state", "state.json", "--json")
-    $runJson = $run | ConvertFrom-Json
-    if (-not $runJson.ok) { throw "run failed: $run" }
-    if (-not $runJson.screenshot.nonEmpty) { throw "screenshot is blank" }
-    if (-not (Test-Path (Join-Path $Temp "state.json"))) { throw "state.json missing" }
+    if ($SkipRun) {
+        Write-Warning "Skipping windowed run checks; this host has no render window."
+    }
+    else {
+        Write-Host "run (via wrapper)" -ForegroundColor Cyan
+        $run = Invoke-Wrapper @("run", $Temp, "--frames", "60", "--screenshot", "shot.png", "--state", "state.json", "--json")
+        $runJson = $run | ConvertFrom-Json
+        if (-not $runJson.ok) { throw "run failed: $run" }
+        if (-not $runJson.screenshot.nonEmpty) { throw "screenshot is blank" }
+        if (-not (Test-Path (Join-Path $Temp "state.json"))) { throw "state.json missing" }
 
-    Write-Host "run with input (via wrapper)" -ForegroundColor Cyan
-    Set-Content (Join-Path $Temp "input.txt") "0,KEY_RIGHT,down`n30,KEY_RIGHT,up`n"
-    $inputRun = Invoke-Wrapper @("run", $Temp, "--frames", "30", "--input", "input.txt", "--json")
-    $inputJson = $inputRun | ConvertFrom-Json
-    if (-not $inputJson.ok) { throw "input run failed: $inputRun" }
-    $player = @($inputJson.entities) | Where-Object { $_.name -eq "Player" } | Select-Object -First 1
-    if (-not $player -or $player.position[0] -le 320) { throw "input replay did not move the player" }
+        Write-Host "run with input (via wrapper)" -ForegroundColor Cyan
+        Set-Content (Join-Path $Temp "input.txt") "0,KEY_RIGHT,down`n30,KEY_RIGHT,up`n"
+        $inputRun = Invoke-Wrapper @("run", $Temp, "--frames", "30", "--input", "input.txt", "--json")
+        $inputJson = $inputRun | ConvertFrom-Json
+        if (-not $inputJson.ok) { throw "input run failed: $inputRun" }
+        $player = @($inputJson.entities) | Where-Object { $_.name -eq "Player" } | Select-Object -First 1
+        if (-not $player -or $player.position[0] -le 320) { throw "input replay did not move the player" }
+    }
 
     Write-Host "scaffold: templates/new/new-level" -ForegroundColor Cyan
     $templatesJson = (Invoke-RwCli @("templates", "--json")) | ConvertFrom-Json
@@ -126,8 +132,13 @@ try {
         Write-Warning "clangd not found; skipping LSP check"
     }
 
-    $entityCount = @($runJson.entities).Count
-    Write-Host "Agent smoke passed: $entityCount entities, $($runJson.screenshot.bytes) byte screenshot" -ForegroundColor Green
+    if ($SkipRun) {
+        Write-Host "Agent smoke passed (windowed run skipped)" -ForegroundColor Green
+    }
+    else {
+        $entityCount = @($runJson.entities).Count
+        Write-Host "Agent smoke passed: $entityCount entities, $($runJson.screenshot.bytes) byte screenshot" -ForegroundColor Green
+    }
 }
 finally {
     if (-not $Keep) {
