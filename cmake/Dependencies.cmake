@@ -26,6 +26,16 @@ unset(CMAKE_C_FLAGS_BACKUP)
 unset(CMAKE_CXX_FLAGS_BACKUP)
 unset(RAYLIB_QUIET_FLAGS)
 
+# GCC 13.3 miscompiles raylib 6.0's rlLoadTexture() at -O3 when the mipmap data
+# pointer is NULL (the LoadRenderTexture() path): it emits
+# glCompressedTexImage2D() for an uncompressed RGBA8 texture, leaving the FBO
+# colour attachment without storage. The editor viewport then stays blank
+# because every clear/draw into the render texture is discarded. Loop
+# unswitching is the trigger; disable it for raylib on affected GCC releases.
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_LESS 14)
+    target_compile_options(raylib PRIVATE -fno-unswitch-loops)
+endif()
+
 # raylib emits a versioned SONAME on Linux (libraylib.so.600). The linker
 # name (libraylib.so) is used for linking, and the SONAME file is staged next
 # to executables for the runtime loader.

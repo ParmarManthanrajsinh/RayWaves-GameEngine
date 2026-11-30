@@ -177,10 +177,19 @@ jobs:
           sudo apt-get install -y \
             build-essential cmake ninja-build \
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
-            libgl1-mesa-dev libasound2-dev
+            libgl1-mesa-dev libgl1-mesa-dri libasound2-dev xvfb
 
       - name: Build package
         run: ${{ matrix.command }}
+
+      - name: Verify release render textures (Linux)
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          cmake --build build/zig-release --target raywaves_tests_integration
+          xvfb-run -a build/zig-release/raywaves_tests_integration \
+            --test-case="Render textures allocate colour storage"
 
       - name: Verify Windows CPU baseline
         if: runner.os == 'Windows'

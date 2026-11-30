@@ -45,6 +45,7 @@ set(INTEGRATION_TEST_SRC
     ${CMAKE_CURRENT_SOURCE_DIR}/integration/DllLoader_t.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/integration/ExportService_t.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/integration/ProcessRunner_t.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/integration/RenderTexture_t.cpp
 )
 
 function(raywaves_configure_test_target target)

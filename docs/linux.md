@@ -54,6 +54,11 @@ cmake --build build/zig-release
 Linux uses the system GCC/G++. `cmake --preset` and `cmake --build` are
 identical to the Windows commands; Windows keeps using the pinned Zig toolchain.
 
+Release builds compile raylib with `-fno-unswitch-loops` on GCC older than 14.
+GCC 13.3 at `-O3` miscompiles raylib's render-texture allocation, so
+`LoadRenderTexture()` returns an incomplete framebuffer and the editor viewport
+stays blank. `cmake/Dependencies.cmake` applies the workaround automatically.
+
 Generated projects precompile `rw.h` for faster gameplay rebuilds. The X11
 window helper (`Engine/X11WindowType.cpp`) opts out of that PCH because it must
 include Xlib without raylib; both libraries declare a global `Font` type. Disable
