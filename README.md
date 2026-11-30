@@ -23,7 +23,7 @@ changes via opt-in `SaveState` / `LoadState`.
 - Sprite prop layer authored in the editor and saved per map in `Assets/<MapId>.scene`.
 - Simple map system built on `GameMap` and `MapManager`.
 - One-command project templates and distribution packaging.
-- `rwcli` builds, validates, screenshots, and inspects existing projects for agents.
+- `rwcli` builds, validates, screenshots, records trailer footage, and inspects existing projects for agents.
 
 ## Screenshots
 

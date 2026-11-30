@@ -37,6 +37,7 @@ validate . --json
 build . --json
 run . --frames 120 --screenshot shot.png --state state.json --json
 run . --frames 120 --input input.txt --json
+record . --out captures/hero --fps 60 --duration 20 --json
 scene list . --json
 scene add . --map Platformer2D --name Crate --type decor --texture crate.png --position 620,300
 scene set . --map Platformer2D --id 1 --position 700,300
@@ -86,7 +87,10 @@ Windows, `.raywaves/bin/rwcli` on Linux).
 3. `build --json` — fix `diagnostics[]`.
 4. `run --frames N --screenshot shot.png --state state.json --json` — inspect
    the screenshot and entity positions.
-5. Repeat.
+5. For trailers or slow motion: `record . --out captures/hero --fps 60
+   --duration 20 --json` and encode the PNG sequence. See
+   [rwcli-reference.md](rwcli-reference.md#record).
+6. Repeat.
 
 ## JSON shape
 

@@ -1136,6 +1136,7 @@ void PrintGeneralHelp()
                  "  build     configure + build GameLogic\n"
                  "  export    build a standalone game folder\n"
                  "  run       headless fixed-frame run + screenshot/state\n"
+                 "  record    deterministic PNG frame sequence for trailers\n"
                  "  lsp       write .clangd/.vscode, compile_commands.json\n"
                  "  scene     list|add|set|remove|duplicate scene objects\n"
                  "  assets    list|import assets\n\n"
@@ -1201,6 +1202,13 @@ void PrintCommandHelp(std::string_view command)
                      "  [--size WxH] [--timeout S] [--input file] [--visible] [--audio] [--json]\n"
                      "Runs in a child process with a hidden window. Result includes map, entities, state,\n"
                      "screenshot {path,bytes,nonEmpty}, and logs on failure.\n";
+    }
+    else if (command == "record")
+    {
+        std::cout << "rwcli record <project> --out DIR [--fps N] [--duration S | --frames N]\n"
+                     "  [--size WxH] [--seed N] [--input file] [--record-every N] [--timeout S] [--json]\n"
+                     "Steps the game at a fixed dt and writes frame_%05d.png plus record.json. Runs hidden.\n"
+                     "Result: {ok, record:{dir,frames,sourceFrames,every,fps,width,height,map,seed,input}}.\n";
     }
     else if (command == "lsp")
     {
@@ -1402,7 +1410,7 @@ int Run(const FArgs& args)
     }
 
     if (command == "doctor" || command == "info" || command == "maps" || command == "validate" || command == "build" ||
-        command == "run" || command == "lsp" || command == "new-level" || command == "export")
+        command == "run" || command == "record" || command == "lsp" || command == "new-level" || command == "export")
     {
         const std::string project_path = args.m_Positional.size() > 1 ? args.m_Positional[1] : "";
         if (command == "export" && project_path.empty())

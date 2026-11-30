@@ -123,3 +123,33 @@ TEST_CASE("rwcli rejects a folder without a manifest")
     CHECK(output.find("\"ok\":false") != std::string::npos);
     CHECK(output.find("project.raywaves") != std::string::npos);
 }
+
+TEST_CASE("rwcli record validates its output directory and module")
+{
+    TempDir temp("raywaves_cli_record");
+    const fs::path project = temp.Path() / "RecordGame";
+    fs::create_directories(project / "GameLogic");
+    fs::create_directories(project / "Assets");
+    WriteFile(project / "project.raywaves",
+        "[project]\n"
+        "name=RecordGame\n"
+        "version=1.0.0\n"
+        "engineVersion=0.7.0\n"
+        "sourceDir=GameLogic\n"
+        "assetDir=Assets\n"
+        "entryDll=GameLogic.dll\n"
+        "\n"
+        "[editor]\n"
+        "sceneWidth=320\n"
+        "sceneHeight=180\n"
+        "targetFPS=60\n");
+
+    const std::string project_arg = ProcessRunner::QuoteArg(project.string());
+    const std::string missing_out = RunCli("record " + project_arg + " --frames 2 --json");
+    CHECK(missing_out.find("\"ok\":false") != std::string::npos);
+    CHECK(missing_out.find("--out") != std::string::npos);
+
+    const std::string missing_dll = RunCli("record " + project_arg + " --out captures/test --frames 2 --json");
+    CHECK(missing_dll.find("\"ok\":false") != std::string::npos);
+    CHECK(missing_dll.find("dll_missing") != std::string::npos);
+}

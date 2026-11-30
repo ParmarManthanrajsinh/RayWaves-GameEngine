@@ -2,6 +2,7 @@
 #include "CliCommon.h"
 #include "Commands.h"
 #include "DllLoader.h"
+#include "FrameRecorder.h"
 #include "GameConfig.h"
 #include "GameEngine.h"
 #include "GameLogicHost.h"
@@ -194,6 +195,12 @@ int RunCommand(const FProjectContext& project, const FArgs& args, bool b_json)
     fs::create_directories(result_path.parent_path(), error);
     fs::remove(result_path, error);
 
+    if ((!args.m_Positional.empty() && args.m_Positional[0] == "record") && args.Get("out").empty())
+    {
+        PrintError(b_json, "usage", "record needs --out DIR");
+        return 2;
+    }
+
     if (!fs::exists(project.m_Project.m_DllPath))
     {
         PrintError(b_json, "dll_missing",
@@ -203,22 +210,73 @@ int RunCommand(const FProjectContext& project, const FArgs& args, bool b_json)
 
     CleanupStaleShadowCopies(project.m_Dir);
 
+    const bool b_record = (!args.m_Positional.empty() && args.m_Positional[0] == "record");
+
     std::vector<std::string> command = { GetSelfPath().string(), "__run-worker", "--project", project.m_Dir.string(),
         "--result", result_path.string() };
 
-    AppendOption(command, args, "frames");
-    AppendOption(command, args, "dt");
-    AppendOption(command, args, "seed");
-    AppendOption(command, args, "screenshot");
-    AppendOption(command, args, "screenshot-frame");
-    AppendOption(command, args, "state");
-    AppendOption(command, args, "size");
-    AppendOption(command, args, "timeout");
-    AppendOption(command, args, "input");
-    AppendFlag(command, args, "visible");
-    AppendFlag(command, args, "audio");
+    if (b_record)
+    {
+        const std::string out_value = args.Get("out");
+        if (out_value.empty())
+        {
+            PrintError(b_json, "usage", "record needs --out DIR");
+            return 2;
+        }
 
-    const int timeout_seconds = args.GetInt("timeout", 60);
+        const int fps = std::max(args.GetInt("fps", 60), 1);
+        const float duration = args.GetFloat("duration", 0.0f);
+        int frames = args.GetInt("frames", 0);
+        if (frames <= 0)
+        {
+            if (duration <= 0.0f)
+            {
+                PrintError(b_json, "usage", "record needs --duration S or --frames N");
+                return 2;
+            }
+            frames = std::max(static_cast<int>(duration * static_cast<float>(fps) + 0.5f), 1);
+        }
+
+        fs::path record_dir = out_value;
+        if (record_dir.is_relative())
+        {
+            record_dir = project.m_Dir / record_dir;
+        }
+
+        command.push_back("--frames");
+        command.push_back(std::to_string(frames));
+        command.push_back("--dt");
+        command.push_back(std::to_string(1.0f / static_cast<float>(fps)));
+        command.push_back("--record-out");
+        command.push_back(record_dir.string());
+        command.push_back("--record-every");
+        command.push_back(std::to_string(std::max(args.GetInt("record-every", 1), 1)));
+        command.push_back("--record-fps");
+        command.push_back(std::to_string(fps));
+
+        AppendOption(command, args, "seed");
+        AppendOption(command, args, "size");
+        AppendOption(command, args, "timeout");
+        AppendOption(command, args, "input");
+        AppendFlag(command, args, "visible");
+        AppendFlag(command, args, "audio");
+    }
+    else
+    {
+        AppendOption(command, args, "frames");
+        AppendOption(command, args, "dt");
+        AppendOption(command, args, "seed");
+        AppendOption(command, args, "screenshot");
+        AppendOption(command, args, "screenshot-frame");
+        AppendOption(command, args, "state");
+        AppendOption(command, args, "size");
+        AppendOption(command, args, "timeout");
+        AppendOption(command, args, "input");
+        AppendFlag(command, args, "visible");
+        AppendFlag(command, args, "audio");
+    }
+
+    const int timeout_seconds = args.GetInt("timeout", b_record ? 0 : 60);
     auto cancel = std::make_shared<std::atomic<bool>>(false);
     std::atomic<bool> b_timed_out{ false };
     std::thread watchdog;
@@ -352,11 +410,31 @@ int RunWorker(const FArgs& args)
     const int seed = args.GetInt("seed", 1);
     const int requested_shot_frame = args.GetInt("screenshot-frame", 0);
     const int shot_frame = (requested_shot_frame > 0) ? std::min(requested_shot_frame, frames) : frames;
-    const int timeout_seconds = args.GetInt("timeout", 60);
+    const int timeout_seconds = args.GetInt("timeout", args.b_Has("record-out") ? 0 : 60);
 
     const bool b_visible = args.b_Has("visible");
     const bool b_audio = args.b_Has("audio");
     const bool b_want_screenshot = args.b_Has("screenshot");
+
+    const int record_every = std::max(args.GetInt("record-every", 1), 1);
+    const int record_fps = args.GetInt("record-fps", 0);
+    const std::string record_out_arg = args.Get("record-out");
+    FrameRecorder recorder;
+    bool b_recording = !record_out_arg.empty();
+    int recorded_frames = 0;
+    if (b_recording)
+    {
+        fs::path record_dir = record_out_arg;
+        if (record_dir.is_relative())
+        {
+            record_dir = project.m_Dir / record_dir;
+        }
+        std::string record_error;
+        if (!recorder.b_Open(record_dir, record_error))
+        {
+            return FailWorker(result_path, "record_dir", record_error);
+        }
+    }
 
     fs::path screenshot_path;
     std::string raylib_screenshot_path;
@@ -444,6 +522,24 @@ int RunWorker(const FArgs& args)
             b_screenshot_taken = true;
         }
 
+        if (b_recording && (frame % record_every == 0))
+        {
+            Image frame_image = LoadImageFromScreen();
+            if (IsImageValid(frame_image))
+            {
+                if (ExportImage(frame_image, recorder.FramePath(recorded_frames).c_str()))
+                {
+                    ++recorded_frames;
+                }
+                UnloadImage(frame_image);
+            }
+
+            if (recorded_frames > 0 && (recorded_frames % 60) == 0)
+            {
+                std::cerr << "record: " << recorded_frames << " frames\n";
+            }
+        }
+
         if (timeout_seconds > 0)
         {
             const auto elapsed =
@@ -484,13 +580,37 @@ int RunWorker(const FArgs& args)
         entity_items.push_back(EntityJson(entity));
     }
 
+    std::string record_json = "null";
+    if (b_recording)
+    {
+        const int width = GetScreenWidth();
+        const int height = GetScreenHeight();
+        const double sim_fps = (record_fps > 0) ? static_cast<double>(record_fps) : (1.0 / static_cast<double>(dt));
+        const double output_fps = sim_fps / static_cast<double>(record_every);
+        record_json = "{" + CliJson::Key("dir") + CliJson::Quoted(recorder.Dir().string()) + "," +
+            CliJson::Key("frames") + CliJson::Number(recorded_frames) + "," + CliJson::Key("sourceFrames") +
+            CliJson::Number(frames) + "," + CliJson::Key("every") + CliJson::Number(record_every) + "," +
+            CliJson::Key("fps") + CliJson::Number(output_fps) + "," + CliJson::Key("simFps") +
+            CliJson::Number(sim_fps) + "," + CliJson::Key("width") + CliJson::Number(width) + "," +
+            CliJson::Key("height") + CliJson::Number(height) + "," + CliJson::Key("map") +
+            CliJson::Quoted(active_map->GetMapName()) + "," + CliJson::Key("seed") + CliJson::Number(seed) + "," +
+            CliJson::Key("input") + (input_path.empty() ? "null" : CliJson::Quoted(input_path.string())) + "}";
+
+        std::string manifest_error;
+        if (!recorder.b_WriteManifest(record_json, manifest_error))
+        {
+            std::cerr << manifest_error << "\n";
+        }
+    }
+
     const std::string result = "{" + CliJson::Key("ok") + CliJson::Bool(!b_timed_out) + "," + CliJson::Key("map") +
         CliJson::Quoted(active_map->GetMapName()) + "," + CliJson::Key("frames") + CliJson::Number(frames) + "," +
         CliJson::Key("dt") + CliJson::Number(dt) + "," + CliJson::Key("durationMs") +
         CliJson::Number(static_cast<double>(duration)) + "," + CliJson::Key("seed") + CliJson::Number(seed) + "," +
         CliJson::Key("input") + (input_path.empty() ? "null" : CliJson::Quoted(input_path.string())) + "," +
-        CliJson::Key("screenshot") + ScreenshotJson(screenshot_path, b_want_screenshot) + "," +
-        CliJson::Key("entities") + CliJson::Array(entity_items) + "," + CliJson::Key("state") + StateJson(state) + "}";
+        CliJson::Key("screenshot") + ScreenshotJson(screenshot_path, b_want_screenshot) + "," + CliJson::Key("record") +
+        record_json + "," + CliJson::Key("entities") + CliJson::Array(entity_items) + "," + CliJson::Key("state") +
+        StateJson(state) + "}";
 
     host.Unload();
     if (!config.b_NoAudio)

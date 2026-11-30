@@ -78,6 +78,7 @@ Examples abbreviate the wrapper as `rwcli`. On Windows use
 | `validate <project>` | manifest, scene ids, textures, `RW_GAME` |
 | `build <project>` | configure + build GameLogic |
 | `run <project>` | headless fixed-frame run |
+| `record <project> --out DIR` | deterministic PNG frame sequence |
 | `lsp <project>` | editor configs + compile database |
 | `scene <sub> <project>` | list/add/set/remove/duplicate scene objects |
 | `assets <sub> <project>` | list/import assets |
@@ -192,6 +193,43 @@ The hidden window still needs an OpenGL context. On a machine without a GPU
 driver, pass `--visible` or run on a desktop session; `run_window` reports the
 failure. On headless Linux use `xvfb-run -a` and optionally
 `LIBGL_ALWAYS_SOFTWARE=1`.
+
+### record
+
+```text
+rwcli record . --out captures/hero --fps 60 --duration 20 --json
+rwcli record . --out captures/slow --fps 120 --frames 240 --input input.txt --json
+```
+
+Steps the game at a fixed `1/fps` timestep and writes a PNG sequence plus a
+manifest. The window stays hidden; no screen capture, no dropped frames.
+
+Flags: `--out DIR`, `--fps N` (default 60), `--duration S` or `--frames N`,
+`--size WxH`, `--seed N`, `--input FILE`, `--record-every N`, `--timeout S`.
+`--out` is required and resolves relative to the project root. Existing
+`frame_*.png` files in the output folder are cleared; other files are kept.
+
+Output:
+
+```text
+captures/hero/
+  frame_00000.png
+  frame_00001.png
+  ...
+  record.json
+```
+
+`record.json` carries `dir`, `frames`, `sourceFrames`, `every`, `fps`, `simFps`,
+`width`, `height`, `map`, `seed`, and `input`. `fps` is the output playback rate
+after `--record-every`; encode with it.
+
+```powershell
+ffmpeg -framerate 60 -i frame_%05d.png -c:v libx264 -crf 16 -pix_fmt yuv420p hero.mp4
+```
+
+Use `--fps 120` for 0.5× slow motion (`-vf fps=60` when encoding), and pass
+`--record-every 2` to keep every second simulated frame. Recording progress is
+printed to stderr; JSON stays on stdout.
 
 ### lsp
 

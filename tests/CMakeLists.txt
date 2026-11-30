@@ -10,6 +10,7 @@ set(UNIT_TEST_SRC
     ${CMAKE_CURRENT_SOURCE_DIR}/unit/CommandStack_t.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/unit/EditorAssets_t.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/unit/EditorCamera3D_t.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/unit/FrameRecorder_t.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/unit/GameConfig_t.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/unit/GameEngine_t.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/unit/GameMap_t.cpp
