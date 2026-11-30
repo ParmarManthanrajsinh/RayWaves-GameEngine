@@ -41,6 +41,10 @@ templates/**/*.obj
 # Benchmark output
 benchmarks/results/
 
+# Local release-video pipeline (not part of the engine)
+video/
+scripts/video.ps1
+
 # OS noise
 Thumbs.db
 .DS_Store

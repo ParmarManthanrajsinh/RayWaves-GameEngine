@@ -13,7 +13,8 @@ $excluded = @(
     [regex]::Escape("$Root\.git\"),
     [regex]::Escape("$Root\third_party\"),
     [regex]::Escape("$Root\.agents\"),
-    [regex]::Escape("$Root\Tools\")
+    [regex]::Escape("$Root\Tools\"),
+    [regex]::Escape("$Root\video\")
 )
 
 $staleTokens = @(

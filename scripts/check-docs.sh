@@ -59,7 +59,8 @@ while IFS= read -r -d '' file; do
     done < <(grep -oE '\]\([^)]+\)' "$file" || true)
 done < <(find "$ROOT" \
     \( -path "$ROOT/build" -o -path "$ROOT/dist" -o -path "$ROOT/.git" \
-       -o -path "$ROOT/third_party" -o -path "$ROOT/.agents" -o -path "$ROOT/Tools" \) -prune -o \
+       -o -path "$ROOT/third_party" -o -path "$ROOT/.agents" -o -path "$ROOT/Tools" \
+       -o -path "$ROOT/video" \) -prune -o \
     -name '*.md' -type f -print0)
 
 if [ "$errors" -gt 0 ]; then
@@ -69,6 +70,7 @@ fi
 
 count=$(find "$ROOT" \
     \( -path "$ROOT/build" -o -path "$ROOT/dist" -o -path "$ROOT/.git" \
-       -o -path "$ROOT/third_party" -o -path "$ROOT/.agents" -o -path "$ROOT/Tools" \) -prune -o \
+       -o -path "$ROOT/third_party" -o -path "$ROOT/.agents" -o -path "$ROOT/Tools" \
+       -o -path "$ROOT/video" \) -prune -o \
     -name '*.md' -type f -print | wc -l)
 echo "Documentation check passed ($count files)."
